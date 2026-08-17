@@ -1,0 +1,246 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* DESIGN SYSTEM VARIABLES & ROOT TOKENS */
+:root {
+  --primary-color: #F0C530;
+  --primary-hover: #e0b41c;
+  --primary-bg-light: rgba(240, 197, 48, 0.1);
+  --border-radius-base: 6px;
+  --border-radius-lg: 12px;
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px 0 rgba(0, 0, 0, 0.02);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  --shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.03);
+  --transition-speed: 0.2s;
+}
+
+/* GENERAL LAYOUT STANDARDIZATION */
+html,
+body {
+  padding: 0;
+  margin: 0;
+  background-color: #fcfcfc;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: #1f2937;
+  -webkit-font-smoothing: antialiased;
+}
+
+.main-layout {
+  min-height: 100vh;
+}
+
+.main-content-wrapper {
+  min-height: calc(100vh - 0px);
+}
+
+.main-content {
+  padding: 24px;
+}
+
+/* CARDS UNIFICATION */
+.ant-card {
+  border-radius: var(--border-radius-lg) !important;
+  border: 1px solid #f1f3f5 !important;
+  box-shadow: var(--shadow-sm) !important;
+  transition: all var(--transition-speed) ease-in-out !important;
+}
+
+/* Standardize card body padding */
+.ant-card-body {
+  padding: 16px !important;
+}
+
+.ant-card:hover {
+  border-color: rgba(240, 197, 48, 0.3) !important;
+}
+
+/* Enable micro-lifting on cards that have standard hover classes */
+.ant-card-hoverable:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: var(--shadow-hover) !important;
+  border-color: rgba(240, 197, 48, 0.45) !important;
+}
+
+/* BUTTONS STANDARD RADII, EQUAL HEIGHTS & TRANSITIONS */
+.ant-btn {
+  border-radius: var(--border-radius-base) !important;
+  font-weight: 500 !important;
+  transition: all var(--transition-speed) ease-in-out !important;
+  box-shadow: var(--shadow-sm) !important;
+  height: 38px !important;
+  font-size: 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+}
+
+.ant-btn-sm {
+  height: 32px !important;
+  font-size: 13px !important;
+  padding: 0 12px !important;
+}
+
+.ant-btn-lg {
+  height: 44px !important;
+  font-size: 16px !important;
+  padding: 0 20px !important;
+}
+
+.ant-btn-primary {
+  background-color: var(--primary-color) !important;
+  border-color: var(--primary-color) !important;
+  color: #1a1a1a !important;
+}
+
+.ant-btn-primary:hover,
+.ant-btn-primary:focus {
+  background-color: var(--primary-hover) !important;
+  border-color: var(--primary-hover) !important;
+  color: #000000 !important;
+}
+
+/* INPUTS, SELECTS & NUMBER FIELD STANDARD BORDERS */
+.ant-input,
+.ant-select-selector,
+.ant-input-number,
+.ant-picker {
+  border-radius: var(--border-radius-base) !important;
+  border-color: #e5e7eb !important;
+  transition: all var(--transition-speed) ease !important;
+}
+
+.ant-input:hover,
+.ant-input:focus,
+.ant-select-selector:hover,
+.ant-select-selector:focus,
+.ant-input-number:hover,
+.ant-input-number:focus,
+.ant-picker:hover,
+.ant-picker:focus {
+  border-color: var(--primary-color) !important;
+}
+
+/* MODALS ALIGNMENT & SHADOW DEEPENING */
+.ant-modal-content {
+  border-radius: var(--border-radius-lg) !important;
+  box-shadow: var(--shadow-hover) !important;
+  padding: 24px !important;
+}
+
+.ant-modal-header {
+  margin-bottom: 16px !important;
+}
+
+.ant-modal-title {
+  font-weight: 700 !important;
+  color: #111827 !important;
+}
+
+/* TAGS & BADGES NORMALIZATION */
+.ant-tag {
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  padding: 2px 8px !important;
+  margin: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+
+.ant-badge-count {
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+/* TABS STANDARDIZATION */
+.ant-tabs-nav {
+  margin-bottom: 16px !important;
+}
+
+.ant-tabs-tab-btn {
+  font-weight: 600 !important;
+  font-size: 13px !important;
+}
+
+/* BREADCRUMB ALIGNMENT */
+.ant-breadcrumb {
+  font-size: 12px !important;
+  color: #6b7280 !important;
+}
+
+.ant-breadcrumb a {
+  color: #6b7280 !important;
+  transition: color var(--transition-speed) ease !important;
+}
+
+.ant-breadcrumb a:hover {
+  color: var(--primary-hover) !important;
+}
+
+/* TYPOGRAPHY HIERARCHY STANDARD COLORS */
+h1, h2, h3, h4, h5, h6 {
+  color: #111827 !important;
+  letter-spacing: -0.01em !important;
+}
+
+/* POPCONFIRM AND TOOLTIP STYLING */
+.ant-popover-inner {
+  border-radius: var(--border-radius-base) !important;
+  padding: 12px !important;
+}
+
+/* ICON VERTICAL CENTERING WITH ADJACENT TEXT */
+.anticon {
+  vertical-align: middle !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+/* CUSTOM APP-WIDE UTILITY FOR VERTICAL ICON TEXT ALIGNMENT */
+.flex-align-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Sidebar Search Input (Affix Wrapper) Custom Styles */
+.sidebar-search-input.ant-input-affix-wrapper {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+  border-radius: 6px !important;
+  height: 36px !important;
+  padding: 4px 11px !important;
+  transition: all 0.2s ease !important;
+  width: 100% !important;
+}
+
+.sidebar-search-input.ant-input-affix-wrapper:hover,
+.sidebar-search-input.ant-input-affix-wrapper-focused,
+.sidebar-search-input.ant-input-affix-wrapper:focus {
+  border-color: #F0C530 !important;
+  background-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow: 0 0 0 2px rgba(240, 197, 48, 0.15) !important;
+}
+
+.sidebar-search-input .ant-input {
+  background-color: transparent !important;
+  border: none !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.sidebar-search-input .ant-input::placeholder {
+  color: rgba(255, 255, 255, 0.45) !important;
+}
+
+.sidebar-search-input .ant-input-clear-icon {
+  color: rgba(255, 255, 255, 0.4) !important;
+}
+
+.sidebar-search-input .ant-input-clear-icon:hover {
+  color: rgba(255, 255, 255, 0.7) !important;
+}

@@ -1,0 +1,482 @@
+from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from rest_framework.test import APIRequestFactory, force_authenticate
+from internal.models import Language
+from dubbing.models import Series, SeriesDubLanguage, Episode, JobEpisodeMap
+from dubbing.serializers import SeriesSerializer
+from dubbing.views import SeriesViewSet
+from core.models import ProjectHeader, JobHeader, ProductGroup
+
+class SeriesCRUDAndWorkflowTestCase(TestCase):
+    def setUp(self):
+        # Retrieve or create languages safely to prevent unique constraint failures from data migrations
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+        self.es, _ = Language.objects.get_or_create(lang_code="es", defaults={"language": "Spanish", "status": 1})
+        self.fr, _ = Language.objects.get_or_create(lang_code="fr", defaults={"language": "French", "status": 1})
+
+        # Create basic product group (required by ProjectHeader)
+        self.pg = ProductGroup.objects.create(code="DB", name="Dubbing", status=1)
+
+    def test_series_model_fields(self):
+        # Verify custom fields description and poster exist and function
+        poster_file = SimpleUploadedFile(
+            "poster.png", b"file_content", content_type="image/png"
+        )
+        series = Series.objects.create(
+            name="Stranger Things",
+            description="A sci-fi series set in the 1980s.",
+            type="series",
+            source_language=self.en,
+            genre="Sci-Fi",
+            base_currency="USD",
+            poster=poster_file,
+            status=1
+        )
+        self.assertEqual(series.name, "Stranger Things")
+        self.assertEqual(series.description, "A sci-fi series set in the 1980s.")
+        self.assertEqual(series.genre, "Sci-Fi")
+        self.assertEqual(series.base_currency, "USD")
+        self.assertTrue(bool(series.poster))
+        self.assertIn("poster", series.poster.name)
+        self.assertTrue(series.poster.name.endswith(".png"))
+
+    def test_series_serializer_atomic_dub_languages(self):
+        # Verify SeriesSerializer automatically creates SeriesDubLanguage models when dub_language_ids are supplied
+        data = {
+            "name": "House of the Dragon",
+            "description": "Epic fantasy series.",
+            "type": "series",
+            "source_language": str(self.en.id),
+            "genre": "Fantasy",
+            "base_currency": "EUR",
+            "dub_language_ids": [str(self.es.id), str(self.fr.id)]
+        }
+        serializer = SeriesSerializer(data=data)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        series = serializer.save()
+
+        # Check fields
+        self.assertEqual(series.name, "House of the Dragon")
+        
+        # Verify dub languages were atomically created
+        dub_langs = SeriesDubLanguage.objects.filter(series=series)
+        self.assertEqual(dub_langs.count(), 2)
+        lang_ids = set(dl.language.id for dl in dub_langs)
+        self.assertIn(self.es.id, lang_ids)
+        self.assertIn(self.fr.id, lang_ids)
+
+    def test_series_serializer_update_atomic_dub_languages(self):
+        # Create initial series with English -> Spanish
+        series = Series.objects.create(
+            name="House of the Dragon",
+            source_language=self.en,
+            status=1
+        )
+        dl_es = SeriesDubLanguage.objects.create(series=series, language=self.es)
+
+        # Update to English -> French (remove Spanish, add French)
+        data = {
+            "name": "House of the Dragon updated",
+            "dub_language_ids": [str(self.fr.id)]
+        }
+        serializer = SeriesSerializer(series, data=data, partial=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        series = serializer.save()
+
+        # Verify spanish was deleted and french is now present
+        self.assertEqual(SeriesDubLanguage.objects.filter(series=series).count(), 1)
+        self.assertEqual(SeriesDubLanguage.objects.filter(series=series, language=self.fr).count(), 1)
+        self.assertEqual(SeriesDubLanguage.objects.filter(series=series, language=self.es).count(), 0)
+
+    def test_project_count(self):
+        # Create series, episode, project header, job header, job episode map
+        series = Series.objects.create(name="Narcos", source_language=self.en, status=1)
+        dl_es = SeriesDubLanguage.objects.create(series=series, language=self.es)
+        episode = Episode.objects.create(series=series, episode_number=1, title="Pilot", status=1)
+
+        # Create job episode map
+        ph = ProjectHeader.objects.create(name="Proj Narcos", code="P_NARCOS", product_group=self.pg)
+        jh = JobHeader.objects.create(name="Job Narcos Ep 1 ES", code="J_NARCOS_1_ES", project=ph)
+        jem = JobEpisodeMap.objects.create(job=jh, episode=episode, dub_language=dl_es)
+
+        # Serialize
+        serializer = SeriesSerializer(series)
+        self.assertEqual(serializer.data["episode_count"], 1)
+        self.assertEqual(serializer.data["project_count"], 1)
+
+    def test_series_deletion_cascades_to_project_header(self):
+        # Create series, episode, project header, job header, job episode map
+        series = Series.objects.create(name="Narcos Deletion Test", source_language=self.en, status=1)
+        dl_es = SeriesDubLanguage.objects.create(series=series, language=self.es)
+        episode = Episode.objects.create(series=series, episode_number=1, title="Pilot", status=1)
+
+        # Create job episode map
+        ph = ProjectHeader.objects.create(name="Proj Narcos Test", code="P_NARCOS_TEST", product_group=self.pg)
+        series.project = ph
+        series.save()
+
+        jh = JobHeader.objects.create(name="Job Narcos Test ES", code="J_NARCOS_TEST_ES", project=ph)
+        jem = JobEpisodeMap.objects.create(job=jh, episode=episode, dub_language=dl_es)
+
+        # Confirm all exist initially
+        self.assertEqual(Series.objects.filter(pk=series.id).count(), 1)
+        self.assertEqual(ProjectHeader.objects.filter(pk=ph.id).count(), 1)
+        self.assertEqual(JobHeader.objects.filter(pk=jh.id).count(), 1)
+        self.assertEqual(JobEpisodeMap.objects.filter(pk=jem.id).count(), 1)
+
+        # Perform deletion via the viewset to verify perform_destroy behaves correctly
+        factory = APIRequestFactory()
+        request = factory.delete(f"/api/v1/dubbing/series/{series.id}/")
+        
+        # We need an admin user for authentication since SeriesViewSet uses SecuredModelViewSet
+        from django.contrib.auth import get_user_model
+        from account.models import EntityMaster, UserRoleMap
+        from internal.models import RoleType
+        User = get_user_model()
+        admin_role, _ = RoleType.objects.get_or_create(code="admin", defaults={"name": "Admin", "status": 1})
+        feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+        admin_user = User.objects.create_user(
+            email="admin_del_test@dubplan.local",
+            password="password123",
+            entity=feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=admin_user, entity=feltiv, role_type=admin_role)
+
+        force_authenticate(request, user=admin_user)
+        view = SeriesViewSet.as_view({"delete": "destroy"})
+        response = view(request, pk=series.id)
+        
+        self.assertEqual(response.status_code, 204)
+
+        # Verify that ALL related records are deleted, leaving absolutely zero orphans
+        self.assertEqual(Series.objects.filter(pk=series.id).count(), 0)
+        self.assertEqual(ProjectHeader.objects.filter(pk=ph.id).count(), 0)
+        self.assertEqual(JobHeader.objects.filter(pk=jh.id).count(), 0)
+        self.assertEqual(JobEpisodeMap.objects.filter(pk=jem.id).count(), 0)
+
+
+class SchedulingCostCalculationTestCase(TestCase):
+    def setUp(self):
+        from internal.models import Language
+        from core.models import ProductGroup, ProjectHeader, JobHeader
+        from dubbing.models import Studio, StudioRoom, Actor
+
+        # Create basic setup
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+        self.pg = ProductGroup.objects.create(code="DB_COST", name="Dubbing Cost Group", status=1)
+        self.ph = ProjectHeader.objects.create(name="Cost Calculation Proj", code="P_COST", product_group=self.pg)
+        self.job = JobHeader.objects.create(name="Cost Calculation Job", code="J_COST", project=self.ph)
+        
+        # Create studio and studio room
+        self.studio = Studio.objects.create(name="Super Dubbing Studio", status=1)
+        self.room = StudioRoom.objects.create(studio=self.studio, room_name="Recording Room A", hourly_cost=1500.00, status=1)
+        
+        # Create Actor with cost_per_hour
+        self.actor = Actor.objects.create(name="John Doe", cost_per_hour=1200.00, status="active")
+
+    def test_schedule_session_cost_calculation(self):
+        import datetime as dt
+        from dubbing.services.scheduling import schedule_session
+        from dubbing.models import JobCasting
+
+        # Scenario 1: Calculate with Actor fallback rate (actor.cost_per_hour = 1200, room.hourly_cost = 1500)
+        # Session Duration: 10:00 AM to 2:00 PM (4.0 hours)
+        # Expected:
+        # Studio Cost = 1500 * 4 = 6000
+        # Actor Cost = 1200 * 4 = 4800
+        # Total Cost = 10800
+        booking_date = dt.date(2026, 8, 12)
+        start_time = dt.time(10, 0, 0)
+        end_time = dt.time(14, 0, 0)
+
+        booking, session = schedule_session(
+            room=self.room,
+            job=self.job,
+            booking_date=booking_date,
+            start_time=start_time,
+            end_time=end_time,
+            actor=self.actor,
+            character=None
+        )
+
+        self.assertEqual(booking.duration_hours, 4.0)
+        self.assertEqual(float(booking.total_cost), 10800.00)
+
+        # Scenario 2: Calculate with explicit JobCasting project_rate (project_rate = 2000)
+        # Let's create a character first
+        from core.models import JobAsset
+        from dubbing.models import Character
+
+        asset = JobAsset.objects.create(
+            project=self.ph,
+            job=self.job
+        )
+        character = Character.objects.create(
+            job_asset=asset,
+            name="Hero",
+            dialogue_count=100  # Dialogue count should not be multiplied!
+        )
+
+        casting = JobCasting.objects.create(
+            job=self.job,
+            actor=self.actor,
+            character=character,
+            project_rate=2000.00,
+            status="assigned"
+        )
+
+        # Session Duration: 10:00 AM to 12:00 PM (2.0 hours)
+        # Expected:
+        # Studio Cost = 1500 * 2 = 3000
+        # Actor Cost = 2000 * 2 = 4000
+        # Total Cost = 7000 (Dialogue count is NOT multiplied into booking cost!)
+        booking_2, session_2 = schedule_session(
+            room=self.room,
+            job=self.job,
+            booking_date=booking_date,
+            start_time=start_time,
+            end_time=dt.time(12, 0, 0),
+            actor=self.actor,
+            character=character
+        )
+
+        self.assertEqual(booking_2.duration_hours, 2.0)
+        self.assertEqual(float(booking_2.total_cost), 7000.00)
+
+
+class ContinuityHardenTestCase(TestCase):
+    def setUp(self):
+        from internal.models import Language
+        from core.models import ProductGroup, ProjectHeader, JobHeader, JobAsset
+        from dubbing.models import Series, SeriesDubLanguage, Episode, JobEpisodeMap, Actor
+
+        # Set up base data
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+        self.pg = ProductGroup.objects.create(code="DB_CONT", name="Dubbing Continuity Group", status=1)
+        
+        self.series = Series.objects.create(name="Breaking Bad", source_language=self.en, status=1)
+        self.dub_lang = SeriesDubLanguage.objects.create(series=self.series, language=self.en)
+
+        self.ep1 = Episode.objects.create(series=self.series, episode_number=1, title="Ep 1", status=1)
+        self.ep2 = Episode.objects.create(series=self.series, episode_number=2, title="Ep 2", status=1)
+
+        # Job 1 (Episode 1)
+        self.ph1 = ProjectHeader.objects.create(name="Proj Ep 1", code="P_EP1", product_group=self.pg)
+        self.job1 = JobHeader.objects.create(name="Job Ep 1", code="J_EP1", project=self.ph1)
+        self.jem1 = JobEpisodeMap.objects.create(job=self.job1, episode=self.ep1, dub_language=self.dub_lang)
+        self.asset1 = JobAsset.objects.create(project=self.ph1, job=self.job1)
+
+        # Job 2 (Episode 2)
+        self.ph2 = ProjectHeader.objects.create(name="Proj Ep 2", code="P_EP2", product_group=self.pg)
+        self.job2 = JobHeader.objects.create(name="Job Ep 2", code="J_EP2", project=self.ph2)
+        self.jem2 = JobEpisodeMap.objects.create(job=self.job2, episode=self.ep2, dub_language=self.dub_lang)
+        self.asset2 = JobAsset.objects.create(project=self.ph2, job=self.job2)
+
+        # Actors
+        self.actor1 = Actor.objects.create(name="Bryan Cranston", cost_per_hour=1500.00, status="active")
+        self.actor2 = Actor.objects.create(name="Aaron Paul", cost_per_hour=1200.00, status="active")
+
+    def test_aggregate_metric_inflation_on_reparse(self):
+        from dubbing.models import Character
+        from dubbing.services.continuity import match_characters
+        from dubbing.services.materialize import materialize_script
+
+        # 1. Parse Ep 1 with Character Walt
+        result_ep1 = {
+            "characters": [{"name": "Walt", "gender": "male", "age_range": "adult", "importance": "main"}],
+            "dialogues": [
+                {"character_name": "Walt", "text": "I am the one who knocks."},
+                {"character_name": "Walt", "text": "Say my name."}
+            ]
+        }
+
+        chars1 = materialize_script(self.asset1, result_ep1)
+        matched1 = match_characters(self.asset1, chars1)
+
+        self.assertEqual(len(matched1), 1)
+        master = matched1[0].master_character
+        self.assertEqual(master.canonical_name, "Walt")
+        self.assertEqual(master.total_dialogue_count, 2)
+        self.assertEqual(master.total_word_count, 9)
+
+        # 2. Parse Ep 2 with character Walt
+        result_ep2 = {
+            "characters": [{"name": "Walt", "gender": "male", "age_range": "adult", "importance": "main"}],
+            "dialogues": [
+                {"character_name": "Walt", "text": "We are done when I say we are done."}
+            ]
+        }
+
+        chars2 = materialize_script(self.asset2, result_ep2)
+        matched2 = match_characters(self.asset2, chars2)
+
+        master.refresh_from_db()
+        self.assertEqual(master.total_dialogue_count, 3)
+        self.assertEqual(master.total_word_count, 18)
+
+        # 3. RE-PARSE Ep 2 again (simulate re-upload)
+        # Idempotence test: old Ep2 chars will be deleted and recreated, but the totals should NOT inflate!
+        chars2_reparsed = materialize_script(self.asset2, result_ep2)
+        matched2_reparsed = match_characters(self.asset2, chars2_reparsed)
+
+        master.refresh_from_db()
+        self.assertEqual(master.total_dialogue_count, 3)
+        self.assertEqual(master.total_word_count, 18)
+
+    def test_concurrent_registry_lookups(self):
+        from unittest.mock import patch
+        from django.db import IntegrityError
+        from dubbing.models import LanguageMasterCharacter, Character
+        from dubbing.services.continuity import match_characters
+
+        # Pre-create Jesse, simulating another thread successfully committing Jesse first
+        existing_jesse = LanguageMasterCharacter.objects.create(
+            series_dub_language=self.dub_lang,
+            normalized_name="JESSE",
+            canonical_name="Jesse"
+        )
+
+        char_a = Character.objects.create(job_asset=self.asset1, name="Jesse", dialogue_count=10)
+
+        # Mock the create method to raise IntegrityError, simulating a concurrent race
+        with patch.object(LanguageMasterCharacter.objects, "create", side_effect=IntegrityError("mock unique constraint violation")):
+            # This call will hit the IntegrityError on create, catch it, and fall back to retrieving the existing Jesse record
+            matched = match_characters(self.asset1, [char_a])
+            self.assertEqual(len(matched), 1)
+            self.assertEqual(matched[0].master_character, existing_jesse)
+
+        # Verify that Jesse was created exactly once
+        jesses = LanguageMasterCharacter.objects.filter(series_dub_language=self.dub_lang, normalized_name="JESSE")
+        self.assertEqual(jesses.count(), 1)
+
+    def test_actor_history_consistency_on_merge(self):
+        from dubbing.models import Character, LanguageMasterCharacter, LanguageCharacterActorHistory
+        from dubbing.services.continuity import match_characters, merge_master_characters
+        from dubbing.services.casting import assign_casting
+
+        # Create two master characters: Walt and Walter
+        char_walt = Character.objects.create(job_asset=self.asset1, name="Walt")
+        char_walter = Character.objects.create(job_asset=self.asset2, name="Walter")
+
+        match_characters(self.asset1, [char_walt])
+        match_characters(self.asset2, [char_walter])
+
+        master_walt = char_walt.master_character
+        master_walter = char_walter.master_character
+
+        # Assign Actor 1 (Bryan Cranston) to Walt
+        assign_casting(self.job1, char_walt, self.actor1)
+
+        # Assign Actor 2 (Aaron Paul) to Walter
+        assign_casting(self.job2, char_walter, self.actor2)
+
+        # Verify both have an active history
+        self.assertEqual(LanguageCharacterActorHistory.objects.filter(master_character=master_walt, is_current=True).count(), 1)
+        self.assertEqual(LanguageCharacterActorHistory.objects.filter(master_character=master_walter, is_current=True).count(), 1)
+
+        # Merge Walter into Walt
+        merged_master = merge_master_characters(keep=master_walt, discard=master_walter)
+
+        # Verify that merged_master has EXACTLY ONE active history
+        active_histories = LanguageCharacterActorHistory.objects.filter(master_character=merged_master, is_current=True)
+        self.assertEqual(active_histories.count(), 1)
+        self.assertEqual(active_histories.first().actor, self.actor1)
+
+        # The other history (actor2) should be retired (is_current=False)
+        all_histories = LanguageCharacterActorHistory.objects.filter(master_character=merged_master)
+        self.assertEqual(all_histories.count(), 2)
+        inactive_histories = all_histories.filter(is_current=False)
+        self.assertEqual(inactive_histories.count(), 1)
+        self.assertEqual(inactive_histories.first().actor, self.actor2)
+
+    def test_episode_casting_isolation(self):
+        from dubbing.models import Character, JobCasting
+        from dubbing.services.continuity import match_characters
+        from dubbing.services.casting import assign_casting, auto_inherit_casting
+
+        char_ep1 = Character.objects.create(job_asset=self.asset1, name="Walt")
+        char_ep2 = Character.objects.create(job_asset=self.asset2, name="Walt")
+
+        match_characters(self.asset1, [char_ep1])
+        match_characters(self.asset2, [char_ep2])
+
+        # Assign Actor 1 to Ep 1
+        assign_casting(self.job1, char_ep1, self.actor1)
+
+        # Auto-casting on Ep 2 should inherit Actor 1
+        res = auto_inherit_casting(self.job2)
+        self.assertEqual(res["auto_cast_count"], 1)
+
+        # Check Ep 2 has Actor 1 assigned
+        jc_ep2 = JobCasting.objects.get(job=self.job2, character=char_ep2)
+        self.assertEqual(jc_ep2.actor, self.actor1)
+
+        # Change Ep 2 casting to Actor 2
+        assign_casting(self.job2, char_ep2, self.actor2)
+
+        # Verify Ep 1 casting remains unaffected!
+        jc_ep1 = JobCasting.objects.get(job=self.job1, character=char_ep1)
+        self.assertEqual(jc_ep1.actor, self.actor1)
+
+
+class DialogueTranslationTestCase(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+
+        # Create and force authenticate an admin user to bypass IsAuthenticated checks
+        from django.contrib.auth import get_user_model
+        from account.models import UserRoleMap, EntityMaster
+        from internal.models import RoleType
+        User = get_user_model()
+        admin_role, _ = RoleType.objects.get_or_create(code="admin", defaults={"name": "Admin", "status": 1})
+        feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+        self.admin_user = User.objects.create_user(
+            email="admin_trans_test@dubplan.local",
+            password="password123",
+            entity=feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=self.admin_user, entity=feltiv, role_type=admin_role)
+        self.client.force_authenticate(user=self.admin_user)
+
+        from internal.models import Language
+        from core.models import ProductGroup, ProjectHeader, JobHeader, JobAsset
+        from dubbing.models import Series, SeriesDubLanguage, Episode, JobEpisodeMap, Character, Dialogue
+
+        # Create languages safely
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+        self.hi, _ = Language.objects.get_or_create(lang_code="hi", defaults={"language": "Hindi", "status": 1})
+
+        # Create Series, Episode, Job
+        self.pg = ProductGroup.objects.create(code="DB_TRANS", name="Dubbing Translation Group", status=1)
+        self.series = Series.objects.create(name="Breaking Bad", source_language=self.en, status=1)
+        self.dub_lang = SeriesDubLanguage.objects.create(series=self.series, language=self.hi)
+        self.episode = Episode.objects.create(series=self.series, episode_number=1, title="Pilot", status=1)
+
+        self.ph = ProjectHeader.objects.create(name="Proj Ep 1", code="P_TRANS_EP1", product_group=self.pg, entity=feltiv)
+        self.job = JobHeader.objects.create(name="Job Ep 1", code="J_TRANS_EP1", project=self.ph, entity=feltiv)
+        self.jem = JobEpisodeMap.objects.create(job=self.job, episode=self.episode, dub_language=self.dub_lang)
+        self.asset = JobAsset.objects.create(project=self.ph, job=self.job, entity=feltiv)
+
+        self.char = Character.objects.create(job_asset=self.asset, name="Walt")
+        self.dialogue = Dialogue.objects.create(character=self.char, line_number=1, content="I am the one who knocks.")
+
+    def test_job_episode_map_serializer_languages(self):
+        from dubbing.serializers import JobEpisodeMapSerializer
+        serializer = JobEpisodeMapSerializer(self.jem)
+        self.assertEqual(serializer.data["language_name"], "Hindi")
+        self.assertEqual(serializer.data["language_code"], "hi")
+        self.assertEqual(serializer.data["source_language_name"], "English")
+        self.assertEqual(serializer.data["source_language_code"], "en")
+
+    def test_dialogue_translation_resolution_and_api(self):
+        from unittest.mock import patch
+        
+        # Test 1: Successful translation with patched translation service
+        with patch("dubbing.services.translation.translate_dialogue_text", return_value="मैं वह हूँ जो दस्तक देता है।") as mock_translate:
+            response = self.client.post(f"/api/v1/dubbing/dialogue/{self.dialogue.id}/translate/")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data["translated_content"], "मैं वह हूँ जो दस्तक देता है।")
+            mock_translate.assert_called_once_with("I am the one who knocks.", "English", "Hindi")

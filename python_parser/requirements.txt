@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+python-dotenv
+mammoth
+python-docx
+pymupdf
+striprtf
+openpyxl
+pandas
+pysrt
+google-genai
+openai
+pydantic

@@ -1,0 +1,842 @@
+import React, { useState, useMemo } from 'react';
+import { useRouter } from 'next/router';
+import { useQuery, useMutation, useQueryClient } from 'react-query';
+import {
+  Alert, Skeleton, Card, Typography, Button, Badge, Modal, Form,
+  Input, InputNumber, Select, Checkbox, Space, Popconfirm, Row, Col, Breadcrumb, List, Tag, Empty, message
+} from 'antd';
+import {
+  PlusOutlined, DeleteOutlined, EditOutlined, RightOutlined, GlobalOutlined,
+  PlaySquareOutlined, ArrowRightOutlined, FolderOpenOutlined, DesktopOutlined,
+  AppstoreAddOutlined, ExclamationCircleOutlined, SortAscendingOutlined
+} from '@ant-design/icons';
+import Link from 'next/link';
+import { apiInstance } from '@utils';
+import dayjs from 'dayjs';
+import type { Series, Season, Episode, SeriesDubLanguage } from '../../../types/series';
+import type { Language, JobEpisodeMap } from '../../../types/dubbing';
+import { useAuth } from '../../../contexts/AuthContext';
+
+const { Title, Text, Paragraph } = Typography;
+const { Option } = Select;
+
+const TYPE_LABELS: Record<string, string> = {
+  series: 'TV Series',
+  movie: 'Movie',
+  collection: 'Movie Collection',
+};
+
+export default function SeriesDetailPage() {
+  const { canManageProjects } = useAuth();
+  const router = useRouter();
+  const { id } = router.query;
+  const seriesId = id as string;
+  const queryClient = useQueryClient();
+
+  const [seasonForm] = Form.useForm();
+  const [isSeasonModalOpen, setIsSeasonModalOpen] = useState(false);
+
+  const [episodeForm] = Form.useForm();
+  const [isEpisodeModalOpen, setIsEpisodeModalOpen] = useState(false);
+  const [editingEpisode, setEditingEpisode] = useState<Episode | null>(null);
+  const [addEpisodeSeasonId, setAddEpisodeSeasonId] = useState<string | null>(null);
+  const [episodeDubLangSelection, setEpisodeDubLangSelection] = useState<string[]>([]);
+
+  const [dubLangForm] = Form.useForm();
+  const [isDubLangModalOpen, setIsDubLangModalOpen] = useState(false);
+  const [dubLangEpisodeSelection, setDubLangEpisodeSelection] = useState<string[]>([]);
+  const [selectedLangFilter, setSelectedLangFilter] = useState<string>('all');
+
+  // 9. Sorting state hook
+  const [episodeSortKey, setEpisodeSortKey] = useState<'number' | 'title' | 'created' | 'updated'>('number');
+
+  // Bulk-creation progress state
+  const [episodeCreationProgress, setEpisodeCreationProgress] = useState<{ current: number; total: number } | null>(null);
+  const [dubLangCreationProgress, setDubLangCreationProgress] = useState<{ current: number; total: number } | null>(null);
+
+  // Queries
+  const { data: seriesData, isLoading: seriesLoading } = useQuery<Series>(
+    ['series', seriesId],
+    () => apiInstance.get(`dubbing/series/${seriesId}/`),
+    { enabled: !!seriesId }
+  );
+
+  const { data: seasons = [] } = useQuery<Season[]>(
+    ['seasons', seriesId],
+    () => apiInstance.get('dubbing/season/', { params: { series: seriesId } }),
+    { enabled: !!seriesId }
+  );
+
+  const { data: episodes = [] } = useQuery<Episode[]>(
+    ['episodes', seriesId],
+    () => apiInstance.get('dubbing/episode/', { params: { series: seriesId } }),
+    { enabled: !!seriesId }
+  );
+
+  const { data: dubLanguages = [] } = useQuery<SeriesDubLanguage[]>(
+    ['dub-languages', seriesId],
+    () => apiInstance.get('dubbing/series-dub-language/', { params: { series: seriesId } }),
+    { enabled: !!seriesId }
+  );
+
+  const { data: allLanguages = [] } = useQuery<Language[]>(
+    ['languages'],
+    () => apiInstance.get<any, Language[]>('internal/language/')
+  );
+
+  const { data: jobEpisodeMaps = [] } = useQuery<JobEpisodeMap[]>(
+    ['job-episode-maps'],
+    () => apiInstance.get<any, JobEpisodeMap[]>('dubbing/job-episode-map/')
+  );
+
+  const seriesJobEpisodeMaps = useMemo(() => {
+    return jobEpisodeMaps.filter((jem: JobEpisodeMap) => jem.series_id === seriesId);
+  }, [jobEpisodeMaps, seriesId]);
+
+  // Derived state
+  const languageMap = useMemo(() => new Map(allLanguages.map((l: Language) => [l.id, l.language])), [allLanguages]);
+
+  const dubLanguagesWithNames = useMemo(() => {
+    return dubLanguages.map(dl => ({
+      ...dl,
+      language_name: languageMap.get(dl.language) || 'Unknown'
+    }));
+  }, [dubLanguages, languageMap]);
+
+  const filteredDubLanguages = useMemo(() => {
+    return dubLanguagesWithNames.filter(dl => 
+      selectedLangFilter === 'all' || dl.language === selectedLangFilter
+    );
+  }, [dubLanguagesWithNames, selectedLangFilter]);
+
+  const availableDubLangs = useMemo(() => {
+    return allLanguages.filter((l: Language) => 
+      l.id !== seriesData?.source_language && 
+      !dubLanguages.some(dl => dl.language === l.id)
+    );
+  }, [allLanguages, seriesData, dubLanguages]);
+
+  // 1 & 7 & 9. DETERMINISTIC EPISODE SORTING BY SEASONS
+  const episodesBySeason = useMemo(() => {
+    const map = new Map<string | null, Episode[]>();
+    
+    // Sort episodes before grouping into the season buckets!
+    const sortedEps = [...episodes];
+    if (episodeSortKey === 'number') {
+      sortedEps.sort((a, b) => a.episode_number - b.episode_number);
+    } else if (episodeSortKey === 'title') {
+      sortedEps.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    } else if (episodeSortKey === 'created') {
+      sortedEps.sort((a, b) => dayjs(b.created || 0).diff(dayjs(a.created || 0)));
+    } else if (episodeSortKey === 'updated') {
+      sortedEps.sort((a, b) => dayjs(b.modified || 0).diff(dayjs(a.modified || 0)));
+    }
+
+    sortedEps.forEach(ep => {
+      const key = ep.season;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(ep);
+    });
+    return map;
+  }, [episodes, episodeSortKey]);
+
+  const getProject = (episodeId: string | null, dubLangId: string) => {
+    return seriesJobEpisodeMaps.find((p: JobEpisodeMap) => 
+      (episodeId ? p.episode === episodeId : !p.episode) && 
+      p.dub_language === dubLangId
+    );
+  };
+
+  // Mutations
+  const createSeason = useMutation(
+    (values: any) => apiInstance.post('dubbing/season/', { ...values, series: seriesId, status: 1 }),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries(['seasons', seriesId]);
+        setIsSeasonModalOpen(false);
+        seasonForm.resetFields();
+      }
+    }
+  );
+
+  const deleteSeason = useMutation(
+    (id: string) => apiInstance.delete(`dubbing/season/${id}/`),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries(['seasons', seriesId]);
+        queryClient.invalidateQueries(['episodes', seriesId]);
+      }
+    }
+  );
+
+  const createEpisode = useMutation(
+    async (values: any) => {
+      if (values.dubLanguages && values.dubLanguages.length > 0) {
+        const total = values.dubLanguages.length;
+        for (let i = 0; i < total; i++) {
+          setEpisodeCreationProgress({ current: i + 1, total });
+          await apiInstance.post('core/dubbing_project/', {
+            series_id: seriesId,
+            season_number: values.season_number,
+            episode_number: values.episode_number,
+            episode_title: values.title,
+            target_language_id: values.dubLanguages[i],
+          });
+        }
+      } else {
+        await apiInstance.post('dubbing/episode/', {
+          series: seriesId,
+          season: values.season_id,
+          episode_number: values.episode_number,
+          title: values.title,
+          status: 1
+        });
+      }
+    },
+    {
+      onSuccess: () => {
+        message.success('Episode added successfully.');
+        queryClient.invalidateQueries(['episodes', seriesId]);
+        queryClient.invalidateQueries(['job-episode-maps']);
+        setIsEpisodeModalOpen(false);
+        episodeForm.resetFields();
+        setAddEpisodeSeasonId(null);
+        setEpisodeDubLangSelection([]);
+        setEpisodeCreationProgress(null);
+      },
+      onError: () => setEpisodeCreationProgress(null),
+    }
+  );
+
+  // 2. EDIT / UPDATE EPISODE MUTATION
+  const updateEpisode = useMutation(
+    (values: any) => apiInstance.patch(`dubbing/episode/${editingEpisode?.id}/`, {
+      episode_number: values.episode_number,
+      title: values.title,
+    }),
+    {
+      onSuccess: () => {
+        message.success('Episode updated successfully.');
+        queryClient.invalidateQueries(['episodes', seriesId]);
+        setIsEpisodeModalOpen(false);
+        setEditingEpisode(null);
+        episodeForm.resetFields();
+      },
+      onError: (err: any) => {
+        message.error(`Failed to update episode: ${err.message || 'Unknown error'}`);
+      }
+    }
+  );
+
+  // 4 & 5. CASCADE CLEANUP / DELETE EPISODE
+  const deleteEpisode = useMutation(
+    (id: string) => apiInstance.delete(`dubbing/episode/${id}/`),
+    {
+      onSuccess: () => {
+        message.success('Episode and all cascading project assets deleted successfully.');
+        queryClient.invalidateQueries(['episodes', seriesId]);
+        queryClient.invalidateQueries(['job-episode-maps']);
+      },
+      onError: () => {
+        message.error('Could not delete episode. Please check connections.');
+      }
+    }
+  );
+
+  const addDubLanguage = useMutation(
+    async (values: any) => {
+      await apiInstance.post('dubbing/series-dub-language/', {
+        series: seriesId,
+        language: values.language,
+        status: 1
+      }).catch(() => {});
+
+      if (values.episodeIds && values.episodeIds.length > 0) {
+        const selectedEps = episodes.filter(ep => values.episodeIds.includes(ep.id));
+        const total = selectedEps.length;
+        for (let i = 0; i < total; i++) {
+          const ep = selectedEps[i];
+          setDubLangCreationProgress({ current: i + 1, total });
+          const ssn = seasons.find(s => s.id === ep.season);
+          await apiInstance.post('core/dubbing_project/', {
+            series_id: seriesId,
+            season_number: ssn ? ssn.season_number : undefined,
+            episode_number: ep.episode_number,
+            episode_title: ep.title,
+            target_language_id: values.language,
+          });
+        }
+      }
+    },
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries(['dub-languages', seriesId]);
+        queryClient.invalidateQueries(['job-episode-maps']);
+        setIsDubLangModalOpen(false);
+        dubLangForm.resetFields();
+        setDubLangEpisodeSelection([]);
+        setDubLangCreationProgress(null);
+      },
+      onError: () => setDubLangCreationProgress(null),
+    }
+  );
+
+  const deleteProject = useMutation(
+    (id: string) => apiInstance.delete(`dubbing/job-episode-map/${id}/`),
+    {
+      onSuccess: () => queryClient.invalidateQueries(['job-episode-maps'])
+    }
+  );
+
+  const removeDubLang = useMutation(
+    (id: string) => apiInstance.delete(`dubbing/series-dub-language/${id}/`),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries(['dub-languages', seriesId]);
+        queryClient.invalidateQueries(['job-episode-maps']);
+      }
+    }
+  );
+
+  // 4 & 5. DELETE EPISODE CONFIRMATION MODAL WITH DETAILED SUMMARY
+  const confirmDeleteEpisode = (ep: Episode) => {
+    Modal.confirm({
+      title: `Delete Episode "${episodeLabel} ${ep.episode_number}${ep.title ? ` — ${ep.title}` : ''}"?`,
+      icon: <ExclamationCircleOutlined className="text-red-500" />,
+      content: (
+        <div className="space-y-2 text-xs text-gray-700 leading-relaxed">
+          <Paragraph type="danger" className="font-bold !m-0">
+            This action cannot be undone.
+          </Paragraph>
+          <p>This will permanently remove:</p>
+          <ul className="pl-4 list-disc font-medium space-y-0.5">
+            <li>Episode metadata & reference maps</li>
+            <li>Associated target language Projects</li>
+            <li>Scheduled Recording Sessions</li>
+            <li>Actor Casting Placements</li>
+            <li>Recorded Dialogue Progress</li>
+            <li>Analytics Metrics</li>
+          </ul>
+        </div>
+      ),
+      okText: 'Delete',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      okButtonProps: { className: 'bg-red-600 hover:bg-red-700 font-bold border-0 rounded text-white' },
+      cancelButtonProps: { className: 'rounded font-bold' },
+      onOk: () => {
+        deleteEpisode.mutate(ep.id);
+      },
+    });
+  };
+
+  const handleEditEpisodeOpen = (ep: Episode) => {
+    setEditingEpisode(ep);
+    episodeForm.setFieldsValue({
+      episode_number: ep.episode_number,
+      title: ep.title,
+      season_id: ep.season,
+    });
+    setIsEpisodeModalOpen(true);
+  };
+
+  const handleFormFinish = (values: any) => {
+    if (editingEpisode) {
+      updateEpisode.mutate(values);
+    } else {
+      createEpisode.mutate({ ...values, dubLanguages: episodeDubLangSelection });
+    }
+  };
+
+  if (seriesLoading || !seriesData) {
+    return <Skeleton active paragraph={{ rows: 10 }} />;
+  }
+
+  const showSeasons = seriesData.type === 'series';
+  const showEpisodes = seriesData.type !== 'movie';
+  const episodeLabel = seriesData.type === 'collection' ? 'Movie' : 'Episode';
+  const episodeLabelPlural = seriesData.type === 'collection' ? 'Movies' : 'Episodes';
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      <Breadcrumb>
+        <Breadcrumb.Item><Link href="/">Titles</Link></Breadcrumb.Item>
+        <Breadcrumb.Item>{seriesData.name}</Breadcrumb.Item>
+      </Breadcrumb>
+
+      <div className="flex items-start justify-between flex-wrap gap-4">
+        <div>
+          <Title level={2} className="!m-0">{seriesData.name}</Title>
+          <Space className="mt-2">
+            <Badge color="blue" text={TYPE_LABELS[seriesData.type] || seriesData.type} />
+            <Badge color="purple" text={languageMap.get(seriesData.source_language || '') || 'Unknown Source'} />
+            {seriesData.genre && <Text type="secondary">{seriesData.genre}</Text>}
+          </Space>
+        </div>
+      </div>
+
+      <Row gutter={[24, 24]}>
+        <Col xs={24} lg={16} className="space-y-6">
+          {/* TOOLBAR FOR SEARCH FILTER & EPISODES SORTING */}
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-gray-50 p-2.5 rounded-lg border border-gray-100">
+            {dubLanguages.length > 1 ? (
+              <div className="flex items-center gap-2">
+                <GlobalOutlined className="text-gray-400" />
+                <Select 
+                  value={selectedLangFilter} 
+                  onChange={setSelectedLangFilter} 
+                  style={{ width: 170 }}
+                  size="small"
+                >
+                  <Option value="all">All Languages</Option>
+                  {dubLanguagesWithNames.map(dl => (
+                    <Option key={dl.id} value={dl.language}>{dl.language_name}</Option>
+                  ))}
+                </Select>
+              </div>
+            ) : <div />}
+
+            {/* 9. SORTING DROPDOWN SELECT */}
+            {showEpisodes && episodes.length > 0 && (
+              <div className="flex items-center gap-2">
+                <SortAscendingOutlined className="text-gray-400" />
+                <Select
+                  value={episodeSortKey}
+                  onChange={setEpisodeSortKey}
+                  size="small"
+                  style={{ width: 155 }}
+                  options={[
+                    { value: 'number', label: 'Ep Number' },
+                    { value: 'title', label: 'Ep Title' },
+                    { value: 'created', label: 'Recently Created' },
+                    { value: 'updated', label: 'Recently Updated' },
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+
+          {showSeasons && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <Text strong type="secondary" className="uppercase tracking-wider">Seasons</Text>
+                {canManageProjects && (
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => {
+                    seasonForm.setFieldsValue({ season_number: seasons.length + 1 });
+                    setIsSeasonModalOpen(true);
+                  }}>
+                    Add Season
+                  </Button>
+                )}
+              </div>
+
+              {seasons.length > 0 ? (
+                seasons.map(season => {
+                  const seasonEps = episodesBySeason.get(season.id) || [];
+
+                  return (
+                    <Card 
+                      key={season.id} 
+                      size="small" 
+                      title={`Season ${season.season_number}${season.title ? ` — ${season.title}` : ''}`}
+                      extra={canManageProjects && (
+                        <Space>
+                          <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => {
+                            setEditingEpisode(null);
+                            setAddEpisodeSeasonId(season.id);
+                            
+                            // 3. AUTO NUMBERING SUGGESTION FOR CURRENT SEASON
+                            const maxNum = seasonEps.length > 0 ? Math.max(...seasonEps.map(e => e.episode_number)) + 1 : 1;
+                            episodeForm.setFieldsValue({ 
+                              season_id: season.id, 
+                              season_number: season.season_number,
+                              episode_number: maxNum,
+                              title: undefined,
+                            });
+                            setEpisodeDubLangSelection(dubLanguages.map(dl => dl.language));
+                            setIsEpisodeModalOpen(true);
+                          }}>
+                            Add Episode
+                          </Button>
+                          <Popconfirm title="Delete season?" onConfirm={() => deleteSeason.mutate(season.id)}>
+                            <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                          </Popconfirm>
+                        </Space>
+                      )}
+                    >
+                      {seasonEps.length > 0 ? (
+                        <div className="space-y-2">
+                          {seasonEps.map(ep => (
+                            <EpisodeRow 
+                              key={ep.id} 
+                              episode={ep} 
+                              label={episodeLabel}
+                              dubLanguages={filteredDubLanguages} 
+                              getProject={getProject}
+                              onEdit={() => handleEditEpisodeOpen(ep)}
+                              onDelete={() => confirmDeleteEpisode(ep)}
+                              onDeleteProject={(id) => deleteProject.mutate(id)}
+                              seasonNum={season.season_number}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        // 6. EMPTY STATE ALIGNMENT
+                        <div className="py-6 flex flex-col items-center border border-dashed border-gray-200 rounded-lg">
+                          <Empty 
+                            description={
+                              <div className="space-y-1">
+                                <span className="font-semibold block text-gray-700">No episodes yet.</span>
+                                <span className="text-[11px] text-gray-400 block">Create your first episode to begin production.</span>
+                              </div>
+                            } 
+                          />
+                        </div>
+                      )}
+                    </Card>
+                  );
+                })
+              ) : (
+                <Card className="text-center py-6 bg-gray-50 border-dashed border-gray-200">
+                  <Text type="secondary">No seasons yet. Add a season to organize episodes.</Text>
+                </Card>
+              )}
+            </div>
+          )}
+
+          {showEpisodes && !showSeasons && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <Text strong type="secondary" className="uppercase tracking-wider">{episodeLabelPlural}</Text>
+                {canManageProjects && (
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => {
+                    setEditingEpisode(null);
+                    setAddEpisodeSeasonId(null);
+                    
+                    // 3. AUTO NUMBERING SUGGESTION FOR CURRENT SERIES
+                    const maxNum = episodes.length > 0 ? Math.max(...episodes.map(e => e.episode_number)) + 1 : 1;
+                    episodeForm.setFieldsValue({ 
+                      episode_number: maxNum,
+                      title: undefined,
+                    });
+                    setEpisodeDubLangSelection(dubLanguages.map(dl => dl.language));
+                    setIsEpisodeModalOpen(true);
+                  }}>
+                    Add {episodeLabel}
+                  </Button>
+                )}
+              </div>
+
+              {episodes.length > 0 ? (
+                <div className="space-y-2">
+                  {episodes.map(ep => (
+                    <EpisodeRow 
+                      key={ep.id} 
+                      episode={ep} 
+                      label={episodeLabel}
+                      dubLanguages={filteredDubLanguages} 
+                      getProject={getProject}
+                      onEdit={() => handleEditEpisodeOpen(ep)}
+                      onDelete={() => confirmDeleteEpisode(ep)}
+                      onDeleteProject={(id) => deleteProject.mutate(id)}
+                    />
+                  ))}
+                </div>
+              ) : (
+                // 6. EMPTY STATE ALIGNMENT
+                <Card className="text-center py-10 bg-gray-50/40 border-dashed border-gray-200 rounded-lg">
+                  <Empty 
+                    description={
+                      <div className="space-y-1">
+                        <span className="font-semibold block text-gray-700">No {episodeLabelPlural.toLowerCase()} yet.</span>
+                        <span className="text-[11px] text-gray-400 block">Create your first episode to begin production.</span>
+                      </div>
+                    } 
+                  />
+                </Card>
+              )}
+            </div>
+          )}
+
+          {seriesData.type === 'movie' && filteredDubLanguages.length > 0 && (
+            <div className="space-y-4">
+              <Text strong type="secondary" className="uppercase tracking-wider">Dub Projects</Text>
+              <div className="space-y-2">
+                {filteredDubLanguages.map(dl => {
+                  const proj = getProject(null, dl.id);
+                  return (
+                    <Card key={dl.id} size="small" className={`hover:border-blue-300 transition-colors ${proj ? 'cursor-pointer' : 'opacity-60'}`} onClick={() => proj && router.push(`/project/${proj.id}`)}>
+                      <div className="flex justify-between items-center">
+                        <Space>
+                          <Text strong>{dl.language_name} Dub</Text>
+                        </Space>
+                        {proj && <ArrowRightOutlined className="text-gray-400" />}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </Col>
+
+        <Col xs={24} lg={8} className="space-y-4">
+          <Card 
+            title={<><GlobalOutlined className="mr-2" />Dub Languages</>}
+            size="small"
+            extra={canManageProjects && <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => setIsDubLangModalOpen(true)} />}
+          >
+            {dubLanguagesWithNames.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {dubLanguagesWithNames.map(dl => (
+                  <Badge 
+                    key={dl.id} 
+                    count={canManageProjects && <Popconfirm title="Remove dub language?" onConfirm={() => removeDubLang.mutate(dl.id)}><DeleteOutlined className="text-red-500 cursor-pointer ml-1 text-xs" /></Popconfirm>} 
+                    offset={[5, 0]}
+                  >
+                    <Tag color="blue" className="mr-0 text-sm py-0.5">{dl.language_name}</Tag>
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <Text type="secondary" className="text-xs">No dub languages yet.</Text>
+            )}
+          </Card>
+
+          <Card title={<><AppstoreAddOutlined className="mr-2" />Character Registries</>} size="small">
+            <Button block type="dashed" className="mb-2 text-left justify-start" icon={<AppstoreAddOutlined />} onClick={() => router.push(`/series/${seriesId}/master-characters`)}>
+              Series Master Registry
+            </Button>
+            <Text type="secondary" className="text-[10px] leading-tight block">
+              A top-level registry layer for shared series characters before language-specific matching.
+            </Text>
+          </Card>
+
+          <Card title="Summary" size="small">
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between"><Text type="secondary">Type</Text> <Text strong>{TYPE_LABELS[seriesData.type]}</Text></div>
+              <div className="flex justify-between"><Text type="secondary">Source</Text> <Text strong>{languageMap.get(seriesData.source_language || '')}</Text></div>
+              <div className="flex justify-between"><Text type="secondary">Dub Languages</Text> <Text strong>{dubLanguages.length}</Text></div>
+              {showSeasons && <div className="flex justify-between"><Text type="secondary">Seasons</Text> <Text strong>{seasons.length}</Text></div>}
+              {showEpisodes && <div className="flex justify-between"><Text type="secondary">{episodeLabelPlural}</Text> <Text strong>{episodes.length}</Text></div>}
+              <div className="flex justify-between"><Text type="secondary">Total Projects</Text> <Text strong>{seriesJobEpisodeMaps.length}</Text></div>
+            </div>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* Season Modal */}
+      <Modal
+        title="Add Season"
+        open={isSeasonModalOpen}
+        onCancel={() => setIsSeasonModalOpen(false)}
+        onOk={() => seasonForm.submit()}
+        confirmLoading={createSeason.isLoading}
+      >
+        <Form form={seasonForm} layout="vertical" onFinish={(v) => createSeason.mutate(v)}>
+          <Form.Item name="season_number" label="Season Number" rules={[{ required: true }]}><InputNumber className="w-full" min={1} /></Form.Item>
+          <Form.Item name="title" label="Title (optional)"><Input placeholder="e.g. The Beginning" /></Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Episode Modal */}
+      <Modal
+        title={editingEpisode ? `Edit ${episodeLabel}` : `Add ${episodeLabel}`}
+        open={isEpisodeModalOpen}
+        onCancel={() => {
+          setIsEpisodeModalOpen(false);
+          setEditingEpisode(null);
+          episodeForm.resetFields();
+        }}
+        onOk={() => episodeForm.submit()}
+        confirmLoading={createEpisode.isLoading || updateEpisode.isLoading}
+        cancelButtonProps={{ disabled: createEpisode.isLoading || updateEpisode.isLoading }}
+        closable={!createEpisode.isLoading && !updateEpisode.isLoading}
+        maskClosable={!createEpisode.isLoading && !updateEpisode.isLoading}
+      >
+        {episodeCreationProgress && (
+          <Alert
+            className="mb-4"
+            type="info"
+            showIcon
+            message={`Creating project ${episodeCreationProgress.current} of ${episodeCreationProgress.total}…`}
+          />
+        )}
+        <Form form={episodeForm} layout="vertical" onFinish={handleFormFinish}>
+          <Form.Item name="season_id" hidden><Input /></Form.Item>
+          <Form.Item name="season_number" hidden><InputNumber /></Form.Item>
+          <Row gutter={16}>
+            <Col span={12}><Form.Item name="episode_number" label={`${episodeLabel} Number`} rules={[{ required: true }]}><InputNumber className="w-full" min={1} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="title" label="Title (optional)"><Input placeholder="Title" /></Form.Item></Col>
+          </Row>
+          
+          {/* Render target language mappings only on Create mode */}
+          {!editingEpisode && dubLanguages.length > 0 && (
+            <div className="mb-4">
+              <div className="flex justify-between mb-1">
+                <Text strong className="text-xs">Create dub projects for</Text>
+                <a className="text-[10px]" onClick={() => {
+                  if (episodeDubLangSelection.length === dubLanguages.length) setEpisodeDubLangSelection([]);
+                  else setEpisodeDubLangSelection(dubLanguages.map(dl => dl.language));
+                }}>Toggle All</a>
+              </div>
+              <div className="border rounded p-2 max-h-32 overflow-auto bg-gray-50 space-y-1">
+                {dubLanguagesWithNames.map(dl => (
+                  <div key={dl.id}>
+                    <Checkbox 
+                      checked={episodeDubLangSelection.includes(dl.language)}
+                      onChange={(e) => setEpisodeDubLangSelection(prev => e.target.checked ? [...prev, dl.language] : prev.filter(l => l !== dl.language))}
+                    >
+                      {dl.language_name}
+                    </Checkbox>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Form>
+      </Modal>
+
+      {/* Dub Language Modal */}
+      <Modal
+        title="Add Dub Language"
+        open={isDubLangModalOpen}
+        onCancel={() => setIsDubLangModalOpen(false)}
+        onOk={() => dubLangForm.submit()}
+        confirmLoading={addDubLanguage.isLoading}
+        cancelButtonProps={{ disabled: addDubLanguage.isLoading }}
+        closable={!addDubLanguage.isLoading}
+        maskClosable={!addDubLanguage.isLoading}
+      >
+        {dubLangCreationProgress && (
+          <Alert
+            className="mb-4"
+            type="info"
+            showIcon
+            message={`Creating project ${dubLangCreationProgress.current} of ${dubLangCreationProgress.total}…`}
+          />
+        )}
+        <Form form={dubLangForm} layout="vertical" onFinish={(v) => addDubLanguage.mutate({ ...v, episodeIds: dubLangEpisodeSelection })}>
+          <Form.Item name="language" label="Target Language" rules={[{ required: true }]}>
+            <Select showSearch placeholder="Select language">
+              {availableDubLangs.map(l => (
+                <Option key={l.id} value={l.id}>{l.language} ({l.lang_code})</Option>
+              ))}
+            </Select>
+          </Form.Item>
+
+          {showEpisodes && episodes.length > 0 && (
+            <div className="mb-4">
+              <div className="flex justify-between mb-1">
+                <Text strong className="text-xs">Create projects for {episodeLabelPlural.toLowerCase()}</Text>
+                <a className="text-[10px]" onClick={() => {
+                  if (dubLangEpisodeSelection.length === episodes.length) setDubLangEpisodeSelection([]);
+                  else setDubLangEpisodeSelection(episodes.map(ep => ep.id));
+                }}>Toggle All</a>
+              </div>
+              <div className="border rounded p-2 max-h-32 overflow-auto bg-gray-50 space-y-1">
+                {episodes.map(ep => {
+                  const ssn = seasons.find(s => s.id === ep.season);
+                  return (
+                    <div key={ep.id}>
+                      <Checkbox 
+                        checked={dubLangEpisodeSelection.includes(ep.id)}
+                        onChange={(e) => setDubLangEpisodeSelection(prev => e.target.checked ? [...prev, ep.id] : prev.filter(id => id !== ep.id))}
+                      >
+                        <Text className="text-xs">
+                          {ssn ? `S${ssn.season_number} ` : ''}{episodeLabel} {ep.episode_number}{ep.title ? ` — ${ep.title}` : ''}
+                        </Text>
+                      </Checkbox>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+// Sub-component for rendering the episode row (8. Standardized Naming Codes)
+function EpisodeRow({
+  episode,
+  label,
+  dubLanguages,
+  getProject,
+  onEdit,
+  onDelete,
+  onDeleteProject,
+  seasonNum,
+}: {
+  episode: Episode;
+  label: string;
+  dubLanguages: any[];
+  getProject: (episodeId: string | null, dubLangId: string) => JobEpisodeMap | undefined;
+  onEdit: () => void;
+  onDelete: () => void;
+  onDeleteProject: (id: string) => void;
+  seasonNum?: number;
+}) {
+  const { canManageProjects } = useAuth();
+  // Compute S01E01 style codes if season number is defined, otherwise fallback to Ep 3
+  const formattedCode = seasonNum != null
+    ? `S${seasonNum.toString().padStart(2, '0')}E${episode.episode_number.toString().padStart(2, '0')}`
+    : `Ep ${episode.episode_number}`;
+
+  return (
+    <div className="flex items-center justify-between p-2 rounded border bg-white hover:border-amber-200 hover:shadow-xs transition-all group">
+      <div className="flex items-center gap-3">
+        <Text strong className="text-xs text-gray-800 w-16 select-all font-mono">{formattedCode}</Text>
+        {episode.title && (
+          <Text type="secondary" className="text-xs text-gray-500 font-medium">
+            — &nbsp;{episode.title}
+          </Text>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        {dubLanguages.map(dl => {
+          const proj = getProject(episode.id, dl.id);
+          if (!proj) return null;
+          return (
+            <Badge 
+              key={proj.id}
+              count={canManageProjects && (
+                <Popconfirm title="Delete project?" onConfirm={() => onDeleteProject(proj.id)}>
+                  <DeleteOutlined className="text-red-500 bg-white rounded-full cursor-pointer hover:scale-110 transition-transform" />
+                </Popconfirm>
+              )}
+              offset={[0, -2]}
+            >
+              <Link href={`/project/${proj.id}`}>
+                <Tag color="blue" className="cursor-pointer m-0 hover:bg-blue-100 transition-colors flex items-center gap-1 font-semibold text-[11px]">
+                  {dl.language_name} <RightOutlined className="text-[8px]" />
+                </Tag>
+              </Link>
+            </Badge>
+          );
+        })}
+        {canManageProjects && (
+          <Space size={4} className="opacity-0 group-hover:opacity-100 transition-opacity">
+            {/* Edit Button */}
+            <Button 
+              size="small" 
+              type="text" 
+              icon={<EditOutlined className="text-gray-400 hover:text-amber-500" />} 
+              onClick={(e) => { e.stopPropagation(); onEdit(); }} 
+            />
+            {/* Delete Button */}
+            <Button 
+              size="small" 
+              type="text" 
+              danger 
+              icon={<DeleteOutlined />} 
+              onClick={(e) => { e.stopPropagation(); onDelete(); }} 
+            />
+          </Space>
+        )}
+      </div>
+    </div>
+  );
+}

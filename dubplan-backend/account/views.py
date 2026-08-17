@@ -1,0 +1,308 @@
+from rest_framework import viewsets, status, permissions
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.decorators import action
+from django.contrib.auth import login, logout
+from django.utils.crypto import get_random_string
+from django.middleware.csrf import get_token
+
+from .models import EntityMaster, User, UserRoleMap
+from internal.models import RoleType
+from .serializers import (
+    EntityMasterSerializer,
+    UserProfileSerializer,
+    UserCreateSerializer,
+)
+from .permissions import IsAdminUser, _is_global_admin
+
+
+class EntityMasterViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Read-only entity listing.  Used by the frontend to populate
+    organisation/tenant dropdowns on the user-management page.
+    """
+
+    queryset = EntityMaster.objects.all()
+    serializer_class = EntityMasterSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+
+class LoginView(APIView):
+    """Passwordless (email-only) login — development flow."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        email = request.data.get("email")
+        if not email:
+            return Response(
+                {"detail": "Email address is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user = User.objects.select_related(
+                "entity",
+                "role_map__role_type",
+            ).get(email=email)
+        except User.DoesNotExist:
+            return Response(
+                {"detail": "User with this email address does not exist."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not user.is_active:
+            return Response(
+                {"detail": "This account is inactive."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.backend = "django.contrib.auth.backends.ModelBackend"
+        login(request, user)
+        serializer = UserProfileSerializer(user, context={"request": request})
+        data = serializer.data
+        data["csrf_token"] = get_token(request)
+        return Response(data)
+
+
+class LogoutView(APIView):
+    """Session logout — clears the Django session."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        logout(request)
+        return Response({"success": True})
+
+
+class MeView(APIView):
+    """
+    Return the currently authenticated user's profile.
+    Called by the frontend on every page load and after any role change to
+    keep AuthContext fresh.  Always returns fresh data from the database
+    (no caching) so that role changes made by an admin are immediately
+    visible to the affected user on their next poll.
+    """
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        if not request.user.is_authenticated:
+            return Response(
+                {"detail": "Not authenticated."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        # Re-fetch from DB with all relations to guarantee freshness.
+        user = User.objects.select_related(
+            "entity",
+            "role_map__role_type",
+        ).get(pk=request.user.pk)
+
+        serializer = UserProfileSerializer(user, context={"request": request})
+        data = serializer.data
+        data["csrf_token"] = get_token(request)
+        return Response(data)
+
+
+class UserManagementViewSet(viewsets.ModelViewSet):
+    """
+    CRUD + custom actions for system user management.
+    All mutating operations are restricted to Admin users via IsAdminUser.
+    List/retrieve are also Admin-only (Managers must not see the user list).
+    """
+
+    serializer_class = UserProfileSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdminUser]
+
+    def get_queryset(self):
+        user = self.request.user
+        # Multi-tenancy: global admins (superuser or FELTIV entity) see everyone;
+        # entity-scoped admins see only users inside their own entity.
+        if _is_global_admin(user):
+            return User.objects.select_related(
+                "entity", "role_map__role_type"
+            ).all().order_by("-created")
+        if user.entity:
+            return User.objects.select_related(
+                "entity", "role_map__role_type"
+            ).filter(entity=user.entity).order_by("-created")
+        return User.objects.none()
+
+    def create(self, request, *args, **kwargs):
+        """Invite / create a new user with an initial role assignment."""
+        from django.db import transaction
+        
+        serializer = UserCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            entity = EntityMaster.objects.get(pk=data["entity_id"])
+        except EntityMaster.DoesNotExist:
+            raise ValidationError({"entity_id": "Entity not found."})
+
+        # Entity-scoped admins can only invite into their own entity.
+        if not _is_global_admin(request.user) and request.user.entity != entity:
+            raise PermissionDenied(
+                "You can only manage users within your own organisation."
+            )
+
+        try:
+            role_type = RoleType.objects.get(code=data["role_code"])
+        except RoleType.DoesNotExist:
+            raise ValidationError({"role_code": "RoleType not found."})
+
+        with transaction.atomic():
+            new_user = User.objects.create_user(
+                email=data["email"],
+                password=get_random_string(length=16),
+                first_name=data.get("first_name", ""),
+                last_name=data.get("last_name", ""),
+                entity=entity,
+                status="active",
+            )
+
+            UserRoleMap.objects.create(
+                user=new_user,
+                entity=entity,
+                entity_type=entity.entity_type,
+                role_type=role_type,
+            )
+
+            project_ids = request.data.get("project_ids", [])
+            if project_ids:
+                from core.models import ProjectHeader, ProjectAssignment
+                projects = ProjectHeader.objects.filter(pk__in=project_ids)
+                assignments = [
+                    ProjectAssignment(user=new_user, project=p)
+                    for p in projects
+                ]
+                ProjectAssignment.objects.bulk_create(assignments)
+
+        new_user.refresh_from_db()
+        response_serializer = UserProfileSerializer(
+            User.objects.select_related("entity", "role_map__role_type").get(pk=new_user.pk)
+        )
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        """
+        Update a user's profile fields and/or their system role and project assignments.
+
+        If `role_code` is present in the request body it is handled first
+        (upserts the UserRoleMap) then the regular profile serializer runs
+        for any other changed fields.  The response always returns the fully
+        refreshed profile so the frontend can update AuthContext immediately.
+        """
+        from django.db import transaction
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+
+        with transaction.atomic():
+            new_role_code = request.data.get("role_code")
+            if new_role_code:
+                try:
+                    role_type = RoleType.objects.get(code=new_role_code)
+                except RoleType.DoesNotExist:
+                    raise ValidationError({"role_code": "RoleType not found."})
+
+                current_role_code = None
+                if hasattr(instance, "role_map") and instance.role_map and instance.role_map.role_type:
+                    current_role_code = instance.role_map.role_type.code
+
+                if current_role_code == "admin" and new_role_code != "admin":
+                    active_admins_count = User.objects.filter(is_active=True, role_map__role_type__code="admin").count()
+                    if active_admins_count <= 1:
+                        raise ValidationError({"role_code": "You cannot demote the last remaining Admin in the system."})
+
+                if instance == request.user and current_role_code == "admin" and new_role_code != "admin":
+                    raise ValidationError({"role_code": "You cannot demote or remove your own Admin role."})
+
+                role_map, _ = UserRoleMap.objects.get_or_create(
+                    user=instance,
+                    defaults={
+                        "entity": instance.entity,
+                        "entity_type": (
+                            instance.entity.entity_type
+                            if instance.entity and hasattr(instance.entity, "entity_type")
+                            else None
+                        ),
+                    },
+                )
+                role_map.role_type = role_type
+                role_map.save(update_fields=["role_type", "modified"])
+
+            if "project_ids" in request.data:
+                from core.models import ProjectHeader, ProjectAssignment
+                project_ids = request.data.get("project_ids", [])
+                projects = ProjectHeader.objects.filter(pk__in=project_ids)
+                
+                # Delete old assignments
+                ProjectAssignment.objects.filter(user=instance).delete()
+                
+                # Bulk create new ones
+                assignments = [
+                    ProjectAssignment(user=instance, project=p)
+                    for p in projects
+                ]
+                ProjectAssignment.objects.bulk_create(assignments)
+
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+
+        # Re-fetch with all relations so serializer returns fresh data.
+        refreshed = User.objects.select_related(
+            "entity", "role_map__role_type"
+        ).get(pk=instance.pk)
+        return Response(
+            UserProfileSerializer(refreshed).data, status=status.HTTP_200_OK
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        """Soft-deactivate a user (sets is_active=False, preserves all data)."""
+        user_to_deactivate = self.get_object()
+
+        if user_to_deactivate == request.user:
+            raise ValidationError({"detail": "You cannot deactivate your own account."})
+
+        if not _is_global_admin(request.user) and request.user.entity != user_to_deactivate.entity:
+            raise PermissionDenied(
+                "You can only deactivate users within your own organisation."
+            )
+
+        role_code = None
+        if hasattr(user_to_deactivate, "role_map") and user_to_deactivate.role_map and user_to_deactivate.role_map.role_type:
+            role_code = user_to_deactivate.role_map.role_type.code
+
+        if role_code == "admin":
+            active_admins_count = User.objects.filter(is_active=True, role_map__role_type__code="admin").count()
+            if active_admins_count <= 1:
+                raise ValidationError({"detail": "You cannot deactivate the last remaining Admin in the system."})
+
+        user_to_deactivate.is_active = False
+        user_to_deactivate.save(update_fields=["is_active", "modified"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["post"])
+    def reactivate(self, request, pk=None):
+        """Restore a previously deactivated user's access."""
+        user_to_reactivate = self.get_object()
+
+        if not _is_global_admin(request.user) and request.user.entity != user_to_reactivate.entity:
+            raise PermissionDenied(
+                "You can only reactivate users within your own organisation."
+            )
+
+        user_to_reactivate.is_active = True
+        user_to_reactivate.save(update_fields=["is_active", "modified"])
+
+        refreshed = User.objects.select_related(
+            "entity", "role_map__role_type"
+        ).get(pk=user_to_reactivate.pk)
+        return Response(
+            UserProfileSerializer(refreshed, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
