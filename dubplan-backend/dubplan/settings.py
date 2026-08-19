@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "internal",
     "core",
     "dubbing",
+    "storages",
 ]
 
 MIDDLEWARE = [
@@ -98,6 +99,9 @@ elif env("DB_NAME", default=None):
             "PASSWORD": env("DB_PASSWORD", default=""),
             "HOST": env("DB_HOST", default="localhost"),
             "PORT": env("DB_PORT", default="5432"),
+            "OPTIONS": {
+                "sslmode": "require",
+            },
         }
     }
 else:
@@ -133,8 +137,28 @@ STATIC_URL = "static/"
 # Uploaded scripts/media — local disk for now (decision: keep dev/local setup
 # simple; swap for cloud storage — S3/Azure Blob — at production deploy time
 # without changing the upload view's contract).
-MEDIA_URL = "media/"
-MEDIA_ROOT = BASE_DIR / "media"
+DEFAULT_FILE_STORAGE = "storages.backends.azure_storage.AzureStorage"
+
+AZURE_ACCOUNT_NAME = env("AZURE_ACCOUNT_NAME", default="")
+AZURE_ACCOUNT_KEY = env("AZURE_ACCOUNT_KEY", default="")
+AZURE_CONTAINER = env("AZURE_CONTAINER", default="media")
+AZURE_CONNECTION_STRING = env("AZURE_CONNECTION_STRING", default="")
+AZURE_URL_EXPIRATION_SECS = 86400
+
+MEDIA_URL = (
+    f"https://{AZURE_ACCOUNT_NAME}.blob.core.windows.net/{AZURE_CONTAINER}/"
+)
+
+import sys
+if "test" in sys.argv:
+    DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
+    MEDIA_URL = "/media/"
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db_test.sqlite3",
+        }
+    }
 
 # Base URL used to build absolute links back to uploaded files (JobAsset's
 # *_link fields are URLField, so relative paths won't validate — the upload

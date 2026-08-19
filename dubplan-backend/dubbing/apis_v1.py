@@ -16,6 +16,8 @@ router.register(
 router.register("character", v.CharacterViewSet, basename="Character")
 router.register("dialogue", v.DialogueViewSet, basename="Dialogue")
 router.register("actor", v.ActorViewSet, basename="Actor")
+router.register("writer", v.WriterViewSet, basename="Writer")
+router.register("title-writer-assignment", v.TitleWriterAssignmentViewSet, basename="TitleWriterAssignment")
 router.register(
     "language-character-actor-history",
     v.LanguageCharacterActorHistoryViewSet,

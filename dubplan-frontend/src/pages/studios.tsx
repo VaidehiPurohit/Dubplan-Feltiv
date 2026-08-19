@@ -1008,6 +1008,10 @@ export default function StudiosPage() {
         onOk={() => studioForm.submit()}
         confirmLoading={saveStudio.isLoading}
         destroyOnClose
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingStudio ? "Save" : "Create"}
       >
         <Form form={studioForm} layout="vertical" onFinish={(v) => saveStudio.mutate(v)}>
           <Form.Item name="name" label="Studio Name" rules={[{ required: true, message: 'Studio name is required' }]}><Input /></Form.Item>
@@ -1054,6 +1058,10 @@ export default function StudiosPage() {
         onOk={() => roomForm.submit()}
         confirmLoading={saveRoom.isLoading}
         destroyOnClose
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingRoom ? "Save" : "Create"}
       >
         <Form form={roomForm} layout="vertical" onFinish={(v) => saveRoom.mutate(v)}>
           <Form.Item name="room_name" label="Room Name" rules={[{ required: true, message: 'Room name is required' }]}><Input /></Form.Item>
@@ -1074,6 +1082,10 @@ export default function StudiosPage() {
         onOk={() => availabilityForm.submit()}
         confirmLoading={saveAvailability.isLoading}
         destroyOnClose
+        width={680}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingAvailability ? "Save" : "Create"}
       >
         <Form form={availabilityForm} layout="vertical" onFinish={(v) => saveAvailability.mutate(v)}>
           <Form.Item name="day_of_week" label="Day of Week" rules={[{ required: true, message: 'Day of week is required' }]}>
@@ -1102,7 +1114,10 @@ export default function StudiosPage() {
         onOk={() => bookingForm.submit()}
         confirmLoading={saveBooking.isLoading}
         destroyOnClose
-        width={550}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingBooking ? "Save" : "Create"}
       >
         <div className="mb-4">
            <StudioAvailabilitySummary 

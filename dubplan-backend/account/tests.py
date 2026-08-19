@@ -262,9 +262,10 @@ class AccountAuthenticationTests(TestCase):
 
         # Deactivated user still visible in list (so admin can reactivate)
         res = self.client.get("/api/v1/account/user/")
-        emails = [u["email"] for u in res.data]
+        results = res.data["results"]
+        emails = [u["email"] for u in results]
         self.assertIn("target@dubplan.local", emails)
-        target_record = next(u for u in res.data if u["email"] == "target@dubplan.local")
+        target_record = next(u for u in results if u["email"] == "target@dubplan.local")
         self.assertFalse(target_record["is_active"])
 
         # Admin reactivates
@@ -421,3 +422,55 @@ class AccountAuthenticationTests(TestCase):
             {"role_code": "manager"},
         )
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pagination_and_search_capabilities(self):
+        # Create multiple users to verify pagination and search
+        self.client.force_authenticate(user=self.admin_user)
+        
+        # 1. Verify pagination returns count and results keys
+        res = self.client.get("/api/v1/account/user/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn("count", res.data)
+        self.assertIn("results", res.data)
+        self.assertGreaterEqual(res.data["count"], 3)
+
+        # Create searchable users
+        user1 = User.objects.create_user(
+            email="searchable_one@dubplan.local",
+            password="p",
+            first_name="Alpha",
+            last_name="One",
+            entity=self.feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=user1, entity=self.feltiv, role_type=self.user_role)
+
+        user2 = User.objects.create_user(
+            email="searchable_two@dubplan.local",
+            password="p",
+            first_name="Beta",
+            last_name="Two",
+            entity=self.feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=user2, entity=self.feltiv, role_type=self.user_role)
+
+        # 2. Test search capability (case-insensitive)
+        res = self.client.get("/api/v1/account/user/?search=AlPhA")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        results = res.data["results"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["first_name"], "Alpha")
+
+        # 3. Test search with leading/trailing whitespace
+        res = self.client.get("/api/v1/account/user/?search=  beta   ")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        results = res.data["results"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["first_name"], "Beta")
+
+        # 4. Test search returning 0 results
+        res = self.client.get("/api/v1/account/user/?search=nonexistent")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data["count"], 0)
+        self.assertEqual(len(res.data["results"]), 0)

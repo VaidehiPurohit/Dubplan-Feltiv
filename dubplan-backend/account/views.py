@@ -1,4 +1,5 @@
-from rest_framework import viewsets, status, permissions
+from rest_framework import viewsets, status, permissions, filters
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -106,6 +107,12 @@ class MeView(APIView):
         return Response(data)
 
 
+class StandardResultsSetPagination(PageNumberPagination):
+    page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 class UserManagementViewSet(viewsets.ModelViewSet):
     """
     CRUD + custom actions for system user management.
@@ -115,20 +122,35 @@ class UserManagementViewSet(viewsets.ModelViewSet):
 
     serializer_class = UserProfileSerializer
     permission_classes = [permissions.IsAuthenticated, IsAdminUser]
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [filters.SearchFilter]
+    search_fields = ["email", "first_name", "last_name"]
 
     def get_queryset(self):
         user = self.request.user
         # Multi-tenancy: global admins (superuser or FELTIV entity) see everyone;
         # entity-scoped admins see only users inside their own entity.
         if _is_global_admin(user):
-            return User.objects.select_related(
+            qs = User.objects.select_related(
                 "entity", "role_map__role_type"
-            ).all().order_by("-created")
-        if user.entity:
-            return User.objects.select_related(
+            ).prefetch_related("project_assignments").all()
+        elif user.entity:
+            qs = User.objects.select_related(
                 "entity", "role_map__role_type"
-            ).filter(entity=user.entity).order_by("-created")
-        return User.objects.none()
+            ).prefetch_related("project_assignments").filter(entity=user.entity)
+        else:
+            qs = User.objects.none()
+
+        role_code = self.request.query_params.get("role_code")
+        if role_code:
+            qs = qs.filter(role_map__role_type__code=role_code)
+
+        is_active = self.request.query_params.get("is_active")
+        if is_active:
+            is_active_bool = is_active.lower() == "true"
+            qs = qs.filter(is_active=is_active_bool)
+
+        return qs.order_by("-created")
 
     def create(self, request, *args, **kwargs):
         """Invite / create a new user with an initial role assignment."""

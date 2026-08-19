@@ -1,16 +1,18 @@
 """
-Real file upload for scripts and reference media, saved to local disk
-(MEDIA_ROOT), matching the extension allowlist the old DubPlan app enforced
-client-side. Local disk is a deliberate choice for this pass (see plan doc) —
-swapping to cloud storage later means changing this module only, not the
-upload view's contract or the frontend.
+Real file upload for scripts and reference media, saved to Azure Blob Storage
+using default_storage, matching the extension allowlist the old DubPlan app enforced
+client-side.
 """
 
 import os
 import uuid
+import tempfile
+from contextlib import contextmanager
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
 
 SCRIPT_EXTENSIONS = {".txt", ".pdf", ".srt", ".docx", ".doc", ".rtf", ".xlsx", ".csv", ".zip", ".fdx", ".fountain"}
 MEDIA_EXTENSIONS = {".mp4", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".webm", ".mov"}
@@ -28,31 +30,29 @@ def _validate_extension(filename: str, file_type: str) -> str:
 
 def save_upload(job_asset, uploaded_file, file_type: str):
     """
-    file_type is "script" or "media". Writes the file under
-    MEDIA_ROOT/uploads/{script,media}/<uuid>_<original-name>, and updates the
-    matching JobAsset fields (source_scripts_* for script, source_media_*
+    file_type is "script" or "media". Writes the file to default_storage (Azure Blob Storage),
+    and updates the matching JobAsset fields (source_scripts_* for script, source_media_*
     for media) with the stored filename and a full URL back to it.
     """
     ext = _validate_extension(uploaded_file.name, file_type)
     subdir = "scripts" if file_type == "script" else "media"
     stored_name = f"{uuid.uuid4().hex}{ext}"
 
-    target_dir = os.path.join(settings.MEDIA_ROOT, "uploads", subdir)
-    os.makedirs(target_dir, exist_ok=True)
-    target_path = os.path.join(target_dir, stored_name)
+    # Save to storage (Azure Blob Storage or FileSystemStorage)
+    relative_path = f"uploads/{subdir}/{stored_name}"
+    actual_path = default_storage.save(relative_path, uploaded_file)
 
-    with open(target_path, "wb") as dest:
-        for chunk in uploaded_file.chunks():
-            dest.write(chunk)
-
-    relative_url = f"{settings.MEDIA_URL}uploads/{subdir}/{stored_name}"
-    full_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{relative_url.lstrip('/')}"
-    relative_path = os.path.join("uploads", subdir, stored_name)
+    # Resolve URL
+    raw_url = default_storage.url(actual_path)
+    if raw_url.startswith("http://") or raw_url.startswith("https://"):
+        full_url = raw_url
+    else:
+        full_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
 
     if file_type == "script":
         job_asset.source_scripts_file = uploaded_file.name
         job_asset.source_scripts_link = full_url
-        job_asset.source_scripts_asset_id = relative_path
+        job_asset.source_scripts_asset_id = actual_path
         job_asset.source_scripts_status = "U"
         job_asset.save(
             update_fields=[
@@ -66,7 +66,7 @@ def save_upload(job_asset, uploaded_file, file_type: str):
     else:
         job_asset.source_media_file = uploaded_file.name
         job_asset.source_media_link = full_url
-        job_asset.source_media_asset_id = relative_path
+        job_asset.source_media_asset_id = actual_path
         job_asset.save(
             update_fields=["source_media_file", "source_media_link", "source_media_asset_id", "modified"]
         )
@@ -74,32 +74,99 @@ def save_upload(job_asset, uploaded_file, file_type: str):
     return job_asset
 
 
+@contextmanager
+def local_file_context(asset_id: str):
+    """
+    Given a storage asset_id (e.g. path in Azure Blob Storage or local storage),
+    downloads the file content to a local temporary file, yields its path,
+    and guarantees its deletion when exiting the context.
+
+    If asset_id is not set, yields None.
+    """
+    if not asset_id:
+        yield None
+        return
+
+    _, ext = os.path.splitext(asset_id)
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp_file:
+        tmp_path = tmp_file.name
+        try:
+            with default_storage.open(asset_id, "rb") as src:
+                if hasattr(src, "chunks"):
+                    for chunk in src.chunks():
+                        tmp_file.write(chunk)
+                else:
+                    while True:
+                        chunk = src.read(1024 * 1024)  # 1MB chunks
+                        if not chunk:
+                            break
+                        tmp_file.write(chunk)
+            tmp_file.flush()
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+            raise
+
+    try:
+        yield tmp_path
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+
 def resolve_local_path(asset_id: str) -> str:
-    """MEDIA_ROOT-relative asset_id -> absolute filesystem path, for handing
-    to python_parser (which needs a real path, not a URL)."""
-    return os.path.join(settings.MEDIA_ROOT, asset_id)
+    """
+    Deprecated: Use local_file_context context manager instead to safely download
+    and clean up the local file after use.
+    If forced, downloads to a persistent temporary file and returns its path,
+    but this does NOT guarantee cleanup.
+    """
+    if not asset_id:
+        return ""
+    _, ext = os.path.splitext(asset_id)
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp_file:
+        tmp_path = tmp_file.name
+        with default_storage.open(asset_id, "rb") as src:
+            if hasattr(src, "chunks"):
+                for chunk in src.chunks():
+                    tmp_file.write(chunk)
+            else:
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    tmp_file.write(chunk)
+    return tmp_path
 
 
 def save_pasted_text(job_asset, raw_text: str):
     """
     "Paste Text" flow (no file upload) — python_parser only accepts a file
-    path, so pasted text is written to a real .txt file and treated exactly
-    like an uploaded script from that point on.
+    path, so pasted text is written to storage using default_storage
+    and treated exactly like an uploaded script from that point on.
     """
-    target_dir = os.path.join(settings.MEDIA_ROOT, "uploads", "scripts")
-    os.makedirs(target_dir, exist_ok=True)
     stored_name = f"{uuid.uuid4().hex}.txt"
-    target_path = os.path.join(target_dir, stored_name)
-    with open(target_path, "w", encoding="utf-8") as dest:
-        dest.write(raw_text)
+    relative_path = f"uploads/scripts/{stored_name}"
 
-    relative_path = os.path.join("uploads", "scripts", stored_name)
-    relative_url = f"{settings.MEDIA_URL}uploads/scripts/{stored_name}"
-    full_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{relative_url.lstrip('/')}"
+    # Save to storage using ContentFile
+    actual_path = default_storage.save(relative_path, ContentFile(raw_text.encode("utf-8")))
+
+    # Resolve URL
+    raw_url = default_storage.url(actual_path)
+    if raw_url.startswith("http://") or raw_url.startswith("https://"):
+        full_url = raw_url
+    else:
+        full_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
 
     job_asset.source_scripts_file = "Pasted script.txt"
     job_asset.source_scripts_link = full_url
-    job_asset.source_scripts_asset_id = relative_path
+    job_asset.source_scripts_asset_id = actual_path
     job_asset.source_scripts_status = "U"
     job_asset.save(
         update_fields=[

@@ -26,17 +26,19 @@ class UserRoleMapDetailSerializer(HashIdModelSerializer):
 
 class UserProfileSerializer(HashIdModelSerializer):
     role_map = UserRoleMapDetailSerializer(read_only=True)
+    role_code = serializers.CharField(source="role_map.role_type.code", read_only=True, allow_null=True)
+    role_name = serializers.CharField(source="role_map.role_type.name", read_only=True, allow_null=True)
     entity_name = serializers.CharField(source="entity.name", read_only=True, allow_null=True)
     entity_code = serializers.CharField(source="entity.code", read_only=True, allow_null=True)
     csrf_token = serializers.CharField(read_only=True, required=False, allow_null=True)
     assigned_projects = serializers.SerializerMethodField()
 
     def get_assigned_projects(self, obj):
-        from core.models import ProjectAssignment
         from internal.serializers import CustomHashidSerializerCharField
         
         field = CustomHashidSerializerCharField(source_field="core.ProjectHeader.id")
-        assignments = ProjectAssignment.objects.filter(user=obj)
+        # Use prefetched project_assignments to avoid N+1 queries.
+        assignments = obj.project_assignments.all()
         return [field.to_representation(a.project_id) for a in assignments]
 
     class Meta:
@@ -57,6 +59,8 @@ class UserProfileSerializer(HashIdModelSerializer):
             "entity_code",
             "status",
             "role_map",
+            "role_code",
+            "role_name",
             "is_superuser",
             "csrf_token",
             "is_active",

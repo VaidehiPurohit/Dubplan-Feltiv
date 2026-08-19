@@ -1,4 +1,4 @@
-from rest_framework import viewsets, status
+from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
@@ -265,6 +265,47 @@ class ActorViewSet(SecuredModelViewSet):
     queryset = m.Actor.objects.all()
     serializer_class = s.ActorSerializer
     filterset_fields = ["status"]
+
+
+class WriterViewSet(SecuredModelViewSet):
+    queryset = m.Writer.objects.all()
+    serializer_class = s.WriterSerializer
+    filterset_fields = ["is_active"]
+    filter_backends = [filters.SearchFilter]
+    search_fields = ["name", "email", "notes", "translation_pairs"]
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.is_authenticated and user.entity:
+            serializer.save(entity=user.entity)
+        else:
+            serializer.save()
+
+    @action(detail=True, methods=["post"])
+    def deactivate(self, request, pk=None):
+        writer = self.get_object()
+        writer.is_active = False
+        writer.save(update_fields=["is_active", "modified"])
+        return Response(self.get_serializer(writer).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"])
+    def reactivate(self, request, pk=None):
+        writer = self.get_object()
+        writer.is_active = True
+        writer.save(update_fields=["is_active", "modified"])
+        return Response(self.get_serializer(writer).data, status=status.HTTP_200_OK)
+
+
+class TitleWriterAssignmentViewSet(SecuredModelViewSet):
+    queryset = m.TitleWriterAssignment.objects.all()
+    serializer_class = s.TitleWriterAssignmentSerializer
+    filterset_fields = ["series", "writer"]
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        entity = user.entity if (user.is_authenticated and user.entity) else None
+        serializer.save(assigned_by=user, entity=entity)
 
 
 class LanguageCharacterActorHistoryViewSet(SecuredModelViewSet):

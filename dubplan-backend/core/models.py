@@ -220,6 +220,7 @@ class JobAsset(CustomTimeStampedModel):
     billed_data = models.FloatField(null=True, blank=True)
     usage_unit = models.FloatField(null=True, blank=True)
     file_source = models.CharField(max_length=20, choices=FILE_SOURCE_CHOICES, default="local")
+    script_type = models.CharField(max_length=20, default="source")
 
     retry_count = models.PositiveSmallIntegerField(default=0)
     max_retries = models.PositiveSmallIntegerField(default=3)

@@ -87,6 +87,22 @@ export default function UsersPage() {
   const [submitLoading, setSubmitLoading] = useState(false);
   const selectedRoleCode = Form.useWatch('role_code', form);
 
+  // Pagination & Search States
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  // Debounce the search query
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setCurrentPage(1); // Reset to page 1 only when search query changes
+    }, 500);
+    return () => clearTimeout(handler);
+  }, [searchQuery]);
+
   // Filter and sort projects for the Assigned Projects dropdown:
   // 1. Filter out archived and inactive projects.
   // 2. Sort alphabetically by project name.
@@ -109,29 +125,43 @@ export default function UsersPage() {
 
   // ─── Data fetching ──────────────────────────────────────────────────────
 
-  const fetchData = useCallback(async () => {
+  const fetchDependencies = useCallback(async () => {
     if (!canViewUsers) return;
-    setLoading(true);
     try {
-      const [usersList, entitiesList, projectsList] = await Promise.all([
-        apiInstance.get<any, UserListItem[]>('account/user/'),
+      const [entitiesList, projectsList] = await Promise.all([
         apiInstance.get<any, Entity[]>('account/entity/'),
         apiInstance.get<any, ProjectHeader[]>('core/project/'),
       ]);
-      setUsers(usersList);
       setEntities(entitiesList);
       setProjects(projectsList);
     } catch {
-      // Errors handled by apiInstance interceptor; 403 means user lost access
-      // — AppShell will redirect them away.
-    } finally {
-      setLoading(false);
+      // Handled by apiInstance interceptor
     }
   }, [canViewUsers]);
 
+  const fetchUsers = useCallback(async () => {
+    if (!canViewUsers) return;
+    setLoading(true);
+    try {
+      const usersRes = await apiInstance.get<any, { count: number; results: UserListItem[] }>(
+        `account/user/?page=${currentPage}&page_size=${pageSize}&search=${encodeURIComponent(debouncedSearch)}`
+      );
+      setUsers(usersRes.results);
+      setTotalUsers(usersRes.count);
+    } catch {
+      // Errors handled by apiInstance interceptor
+    } finally {
+      setLoading(false);
+    }
+  }, [canViewUsers, currentPage, pageSize, debouncedSearch]);
+
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchDependencies();
+  }, [fetchDependencies]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
 
   // ─── Auth guard ─────────────────────────────────────────────────────────
 
@@ -188,7 +218,7 @@ export default function UsersPage() {
       }
 
       closeModal();
-      fetchData();
+      fetchUsers();
     } catch (err: any) {
       const errorMsg =
         err?.response?.data?.detail ??
@@ -205,7 +235,7 @@ export default function UsersPage() {
     try {
       await apiInstance.delete(`account/user/${userId}/`);
       message.success('User deactivated.');
-      fetchData();
+      fetchUsers();
     } catch (err: any) {
       message.error(err?.response?.data?.detail ?? 'Failed to deactivate user.');
     }
@@ -215,7 +245,7 @@ export default function UsersPage() {
     try {
       await apiInstance.post(`account/user/${userId}/reactivate/`);
       message.success('User reactivated.');
-      fetchData();
+      fetchUsers();
     } catch (err: any) {
       message.error(err?.response?.data?.detail ?? 'Failed to reactivate user.');
     }
@@ -259,7 +289,7 @@ export default function UsersPage() {
         <Text>
           {record.first_name || record.last_name
             ? `${record.first_name ?? ''} ${record.last_name ?? ''}`.trim()
-            : '—'}
+            : 'Not provided'}
         </Text>
       ),
     },
@@ -296,7 +326,7 @@ export default function UsersPage() {
       title: 'Actions',
       key: 'actions',
       render: (_: any, record: UserListItem) => (
-        <Space size="middle">
+        <Space size="middle" style={{ whiteSpace: 'nowrap' }}>
           {canManageUsers && (
             <Button type="link" style={{ padding: 0 }} onClick={() => openEditModal(record)}>
               Edit
@@ -339,7 +369,19 @@ export default function UsersPage() {
 
   return (
     <div style={{ padding: '24px', maxWidth: '1100px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+      <style>{`
+        .users-search-bar .ant-input,
+        .users-search-bar .ant-input-affix-wrapper,
+        .users-search-bar .ant-btn {
+          height: 38px !important;
+          display: inline-flex !important;
+          align-items: center !important;
+        }
+        .users-search-bar .ant-input-group-addon {
+          vertical-align: middle !important;
+        }
+      `}</style>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
           <Title level={3} style={{ margin: 0 }}>System Users</Title>
           <Text type="secondary">Manage administrator and manager access to DubPlan</Text>
@@ -363,12 +405,45 @@ export default function UsersPage() {
         )}
       </div>
 
+      <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'flex-start' }}>
+        <Input.Search
+          className="users-search-bar"
+          placeholder="Search by name or email..."
+          allowClear
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{ width: '100%', maxWidth: '440px' }}
+        />
+      </div>
+
       <Table
         dataSource={users}
         columns={columns}
         rowKey="id"
         loading={loading}
-        pagination={{ pageSize: 10 }}
+        pagination={{
+          current: currentPage,
+          pageSize: pageSize,
+          total: totalUsers,
+          showSizeChanger: true,
+          pageSizeOptions: ['10', '25', '50'],
+          showTotal: (total, range) => `Showing ${range[0]}–${range[1]} of ${total} users`,
+          onChange: (page, size) => {
+            setCurrentPage(page);
+            setPageSize(size);
+          },
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            flexWrap: 'wrap',
+            gap: '12px 24px',
+            margin: '16px 24px',
+          },
+        }}
+        locale={{
+          emptyText: debouncedSearch ? 'No users match your search.' : 'No users found.',
+        }}
         style={{
           background: '#fff',
           borderRadius: '8px',
@@ -381,8 +456,13 @@ export default function UsersPage() {
         title={editingUser ? 'Edit User' : 'Invite / Create User'}
         open={isModalOpen}
         onCancel={closeModal}
-        footer={null}
+        onOk={() => form.submit()}
+        confirmLoading={submitLoading}
         destroyOnClose
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingUser ? 'Save' : 'Invite'}
       >
         <Form
           form={form}
@@ -466,15 +546,6 @@ export default function UsersPage() {
               </Select>
             </Form.Item>
           )}
-
-          <Form.Item style={{ marginBottom: 0, textAlign: 'right', marginTop: '24px' }}>
-            <Space>
-              <Button onClick={closeModal}>Cancel</Button>
-              <Button type="primary" htmlType="submit" loading={submitLoading}>
-                {editingUser ? 'Save Changes' : 'Invite User'}
-              </Button>
-            </Space>
-          </Form.Item>
         </Form>
       </Modal>
     </div>

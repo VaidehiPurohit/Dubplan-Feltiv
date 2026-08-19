@@ -10,7 +10,6 @@ import {
   Input,
   Select,
   Tag,
-  Badge,
   Modal,
   Form,
   InputNumber,
@@ -29,36 +28,26 @@ import {
   PhoneOutlined,
   DollarOutlined,
   BarChartOutlined,
-  FileTextOutlined
+  FileTextOutlined,
+  RightOutlined,
+  DownOutlined
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import { apiInstance } from '@utils';
-import { useRouter } from 'next/router';
-import type { Actor, ActorPreviousWork, Language } from '../types/dubbing';
-import { CURRENCIES, formatCost, getCurrencySymbol } from '../utils/currency';
-import { useAuth } from '../contexts/AuthContext';
+import type { Actor, ActorPreviousWork, Language } from '../../types/dubbing';
+import { CURRENCIES, formatCost, getCurrencySymbol } from '../../utils/currency';
+import { useAuth } from '../../contexts/AuthContext';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
 const { TextArea } = Input;
 
-// Matches the old DubPlan app's exact status vocabulary — these are also
-// what the Casting page's availability-warning badges key off (see
-// Actor.WARNING_STATUSES on the backend).
 const STATUS_COLORS: Record<Actor['status'], string> = {
   active: 'green',
   unavailable: 'orange',
   contract_ended: 'default',
   retired: 'red',
   deceased: 'red',
-};
-
-const STATUS_LABELS: Record<Actor['status'], string> = {
-  active: 'Active',
-  unavailable: 'Unavailable',
-  contract_ended: 'Contract Ended',
-  retired: 'Retired',
-  deceased: 'Deceased',
 };
 
 const ROLE_TYPES = ['Lead', 'Supporting', 'Additional Voices', 'Narrator'] as const;
@@ -81,9 +70,8 @@ function computeWorkStats(entries: ActorPreviousWork[]) {
   };
 }
 
-export default function ActorsPage() {
+export function ActorsTab() {
   const { canManageActors, isLoading: authLoading } = useAuth();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
 
@@ -105,6 +93,8 @@ export default function ActorsPage() {
   const [filterLanguage, setFilterLanguage] = useState('all');
   const [filterYear, setFilterYear] = useState('all');
   const [filterRoleType, setFilterRoleType] = useState('all');
+  const [expandedWorkId, setExpandedWorkId] = useState<string | null>(null);
+  const [isWorkSectionExpanded, setIsWorkSectionExpanded] = useState(true);
 
   // Data fetching
   const { data: actors = [], isLoading: actorsLoading, isError: actorsError, error: actorsFetchError } = useQuery<Actor[]>(
@@ -137,6 +127,7 @@ export default function ActorsPage() {
     setFilterLanguage('all');
     setFilterYear('all');
     setFilterRoleType('all');
+    setExpandedWorkId(null);
   }, [selectedActorId]);
 
   const selectedActor = useMemo(
@@ -526,102 +517,164 @@ export default function ActorsPage() {
                 {/* Previous Work Entries */}
                 <Card
                   title={
-                    <div className="flex items-center gap-2">
-                      <BarChartOutlined className="text-blue-500" />
-                      <span>Previous Work / Credits</span>
+                    <div 
+                      className="flex items-center justify-between w-full cursor-pointer select-none"
+                      onClick={() => setIsWorkSectionExpanded(!isWorkSectionExpanded)}
+                    >
+                      <div className="flex items-center gap-2">
+                        {isWorkSectionExpanded ? <DownOutlined className="text-gray-500" /> : <RightOutlined className="text-gray-500" />}
+                        <span className="text-sm font-bold text-gray-800">
+                          Previous Work / Credits {filteredPreviousWork.length > 0 && `(${filteredPreviousWork.length})`}
+                        </span>
+                      </div>
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          type="primary"
+                          size="small"
+                          icon={<PlusOutlined />}
+                          onClick={() => openWorkModal()}
+                        >
+                          Add History Entry
+                        </Button>
+                      </div>
                     </div>
                   }
-                  extra={<Button type="primary" size="small" onClick={() => openWorkModal()}>Add History Entry</Button>}
+                  bodyStyle={{ padding: isWorkSectionExpanded ? 16 : 0, display: isWorkSectionExpanded ? 'block' : 'none' }}
+                  className="overflow-hidden border border-gray-100 shadow-sm"
                 >
-                  <Space direction="vertical" size={16} className="w-full">
-                    {/* Filters Row */}
-                    <Row gutter={8}>
-                      <Col span={8}>
-                        <Select value={filterLanguage} onChange={setFilterLanguage} className="w-full">
-                          <Option value="all">All Languages</Option>
-                          {workFilterOptions.languages.map(lang => <Option key={lang} value={lang}>{lang}</Option>)}
-                        </Select>
-                      </Col>
-                      <Col span={8}>
-                        <Select value={filterYear} onChange={setFilterYear} className="w-full">
-                          <Option value="all">All Years</Option>
-                          {workFilterOptions.years.map(year => <Option key={year} value={String(year)}>{year}</Option>)}
-                        </Select>
-                      </Col>
-                      <Col span={8}>
-                        <Select value={filterRoleType} onChange={setFilterRoleType} className="w-full">
-                          <Option value="all">All Roles</Option>
-                          {ROLE_TYPES.map(role => <Option key={role} value={role}>{role}</Option>)}
-                        </Select>
-                      </Col>
-                    </Row>
+                  {isWorkSectionExpanded && (
+                    <Space direction="vertical" size={16} className="w-full">
+                      {/* Filters Row */}
+                      <Row gutter={8}>
+                        <Col span={8}>
+                          <Select value={filterLanguage} onChange={setFilterLanguage} className="w-full">
+                            <Option value="all">All Languages</Option>
+                            {workFilterOptions.languages.map(lang => <Option key={lang} value={lang}>{lang}</Option>)}
+                          </Select>
+                        </Col>
+                        <Col span={8}>
+                          <Select value={filterYear} onChange={setFilterYear} className="w-full">
+                            <Option value="all">All Years</Option>
+                            {workFilterOptions.years.map(year => <Option key={year} value={String(year)}>{year}</Option>)}
+                          </Select>
+                        </Col>
+                        <Col span={8}>
+                          <Select value={filterRoleType} onChange={setFilterRoleType} className="w-full">
+                            <Option value="all">All Roles</Option>
+                            {ROLE_TYPES.map(role => <Option key={role} value={role}>{role}</Option>)}
+                          </Select>
+                        </Col>
+                      </Row>
 
-                    {/* Entries List */}
-                    {previousWorkLoading ? (
-                      <Skeleton active paragraph={{ rows: 3 }} />
-                    ) : filteredPreviousWork.length > 0 ? (
-                      <div className="space-y-3 max-h-[400px] overflow-auto pr-1">
-                        {filteredPreviousWork.map((entry) => (
-                          <div key={entry.id} className="rounded-lg border p-4 hover:shadow-sm transition-all bg-white">
-                            <div className="flex justify-between items-start">
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <Text strong className="text-base">{entry.project_title}</Text>
-                                  {entry.language && <Tag color="blue">{entry.language} Dub</Tag>}
-                                  {entry.work_status && <Tag color="outline">{entry.work_status}</Tag>}
+                      {/* Entries List */}
+                      {previousWorkLoading ? (
+                        <Skeleton active paragraph={{ rows: 3 }} />
+                      ) : filteredPreviousWork.length > 0 ? (
+                        <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                          {filteredPreviousWork.map((entry) => {
+                            const isExpanded = expandedWorkId === entry.id;
+                            return (
+                              <div
+                                key={entry.id}
+                                className="rounded-lg border border-gray-100 shadow-sm hover:shadow transition-all duration-150 bg-white overflow-hidden"
+                              >
+                                {/* Header summary section */}
+                                <div
+                                  className="p-3.5 flex items-center justify-between cursor-pointer hover:bg-gray-50/40 select-none"
+                                  onClick={() => setExpandedWorkId(isExpanded ? null : entry.id)}
+                                >
+                                  <div className="flex-1 min-w-0 pr-2">
+                                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                                      <Text strong className="text-sm text-gray-900 block truncate">{entry.project_title}</Text>
+                                      {entry.language && (
+                                        <Tag color="blue" className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0 bg-blue-50 text-blue-600">
+                                          {entry.language}
+                                        </Tag>
+                                      )}
+                                      {entry.role_type && (
+                                        <Tag color={entry.role_type === 'Lead' ? 'gold' : 'purple'} className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0">
+                                          {entry.role_type}
+                                        </Tag>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 font-medium">
+                                      {entry.character_name && (
+                                        <span>
+                                          Character: <span className="text-gray-800 font-semibold">{entry.character_name}</span>
+                                        </span>
+                                      )}
+                                      {entry.episode_count != null && (
+                                        <span>
+                                          Episodes: <span className="text-gray-800 font-semibold">{entry.episode_count}</span>
+                                        </span>
+                                      )}
+                                      {entry.year && (
+                                        <span>
+                                          Year: <span className="text-gray-800 font-semibold">{entry.year}</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-3">
+                                    <Space onClick={(e) => e.stopPropagation()}>
+                                      <Button size="small" type="text" icon={<EditOutlined className="text-gray-400 hover:text-blue-500" />} onClick={() => openWorkModal(entry)} />
+                                      <Popconfirm title="Delete previous work credit?" onConfirm={() => deleteWork.mutate(entry.id)}>
+                                        <Button size="small" type="text" danger icon={<DeleteOutlined className="text-gray-400 hover:text-red-500" />} />
+                                      </Popconfirm>
+                                    </Space>
+                                    <div className="text-gray-400 text-xs pl-1">
+                                      {isExpanded ? <DownOutlined /> : <RightOutlined />}
+                                    </div>
+                                  </div>
                                 </div>
-                                <Row gutter={[8, 4]} className="text-xs text-gray-500 mt-2">
-                                  {entry.character_name && (
-                                    <Col span={12}>
-                                      <Text type="secondary">Character:</Text> <Text strong>{entry.character_name}</Text>
-                                    </Col>
-                                  )}
-                                  <Col span={12}>
-                                    <Text type="secondary">Role Type:</Text> <Text strong>{entry.role_type || 'Supporting'}</Text>
-                                  </Col>
-                                  {entry.episode_count && (
-                                    <Col span={12}>
-                                      <Text type="secondary">Episodes:</Text> <Text strong>{entry.episode_count}</Text>
-                                    </Col>
-                                  )}
-                                  {entry.year && (
-                                    <Col span={12}>
-                                      <Text type="secondary">Year:</Text> <Text strong>{entry.year}</Text>
-                                    </Col>
-                                  )}
-                                  {(entry.studio || entry.director) && (
-                                    <Col span={24}>
-                                      <Text type="secondary">Production:</Text> <Text className="text-gray-400 italic font-medium">{[entry.studio, entry.director].filter(Boolean).join(" • ")}</Text>
-                                    </Col>
-                                  )}
-                                </Row>
-                                {entry.notes && (
-                                  <div className="text-xs text-gray-400 bg-gray-50 p-2 rounded mt-2">
-                                    {entry.notes}
+
+                                {/* Expanded panel section */}
+                                {isExpanded && (
+                                  <div className="px-4 pb-4 pt-3 border-t border-gray-50 bg-gray-50/50 space-y-3">
+                                    <div className="grid grid-cols-2 gap-3 text-xs">
+                                      <div>
+                                        <span className="text-gray-400 block font-medium mb-0.5">Charged Rate</span>
+                                        <span className="text-green-600 font-bold flex items-center gap-1">
+                                          <DollarOutlined /> {formatCost(entry.cost_per_hour, selectedActor.currency)}/hr
+                                        </span>
+                                      </div>
+                                      {(entry.studio || entry.director) && (
+                                        <div>
+                                          <span className="text-gray-400 block font-medium mb-0.5">Production</span>
+                                          <span className="text-gray-700 font-semibold italic">
+                                            {[entry.studio, entry.director].filter(Boolean).join(" • ")}
+                                          </span>
+                                        </div>
+                                      )}
+                                      {entry.work_status && (
+                                        <div>
+                                          <span className="text-gray-400 block font-medium mb-0.5">Project Status</span>
+                                          <Tag className="m-0 text-[10px] font-bold uppercase">{entry.work_status}</Tag>
+                                        </div>
+                                      )}
+                                    </div>
+                                    {entry.notes && (
+                                      <div className="border-t border-gray-100 pt-2.5">
+                                        <span className="text-gray-400 block font-medium mb-1">Credit Notes</span>
+                                        <p className="text-gray-600 bg-white p-2 rounded border border-gray-100 m-0 whitespace-pre-wrap leading-relaxed">
+                                          {entry.notes}
+                                        </p>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
-                                <div className="border-t pt-2 mt-3 flex items-center gap-1.5 text-xs text-green-600 font-semibold">
-                                  <DollarOutlined />
-                                  <span>Charged Rate: {formatCost(entry.cost_per_hour, selectedActor.currency)}/hr</span>
-                                </div>
                               </div>
-                              <Space>
-                                <Button size="small" icon={<EditOutlined />} onClick={() => openWorkModal(entry)} />
-                                <Popconfirm title="Delete previous work credit?" onConfirm={() => deleteWork.mutate(entry.id)}>
-                                  <Button size="small" danger icon={<DeleteOutlined />} />
-                                </Popconfirm>
-                              </Space>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="text-center py-10 border border-dashed rounded-lg bg-gray-50/50">
-                        <FileTextOutlined className="text-3xl text-gray-300 block mb-2" />
-                        <Text type="secondary">No previous work entries found for this actor.</Text>
-                      </div>
-                    )}
-                  </Space>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-center py-10 border border-dashed rounded-lg bg-gray-50/50">
+                          <FileTextOutlined className="text-3xl text-gray-300 block mb-2" />
+                          <Text type="secondary">No previous work entries found for this actor.</Text>
+                        </div>
+                      )}
+                    </Space>
+                  )}
                 </Card>
               </Space>
             ) : (
@@ -640,6 +693,10 @@ export default function ActorsPage() {
         onCancel={() => setIsActorModalOpen(false)}
         onOk={() => actorForm.submit()}
         confirmLoading={saveActor.isLoading}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingActor ? "Save" : "Create"}
       >
         <Form form={actorForm} layout="vertical" onFinish={(v) => saveActor.mutate(v)}>
           <Form.Item name="name" label="Actor Name" rules={[{ required: true }]}><Input placeholder="Full Name" /></Form.Item>
@@ -729,6 +786,10 @@ export default function ActorsPage() {
         onCancel={() => setIsWorkModalOpen(false)}
         onOk={() => workForm.submit()}
         confirmLoading={saveWork.isLoading}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingWork ? "Save" : "Create"}
       >
         <Form form={workForm} layout="vertical" onFinish={(v) => saveWork.mutate(v)}>
           <Form.Item name="project_title" label="Project / Movie Title" rules={[{ required: true }]}><Input placeholder="e.g. Ramayan Dubbing" /></Form.Item>

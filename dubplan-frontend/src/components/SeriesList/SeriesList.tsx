@@ -776,9 +776,13 @@ const SeriesList = () => {
         title="Add New Title"
         open={isCreateModalOpen}
         onCancel={() => setIsCreateModalOpen(false)}
-        footer={null}
+        onOk={() => createForm.submit()}
+        confirmLoading={createSeriesMutation.isLoading}
         destroyOnClose
-        width={550}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText="Create"
       >
         <Form form={createForm} layout="vertical" onFinish={handleCreateSubmit} requiredMark>
           <Form.Item name="name" label="Title Name" rules={[{ required: true, message: 'Please input the title name' }]}>
@@ -881,15 +885,6 @@ const SeriesList = () => {
               })}
             </div>
           </Form.Item>
-
-          <Form.Item className="mb-0 flex justify-end">
-            <Space>
-              <Button onClick={() => setIsCreateModalOpen(false)}>Cancel</Button>
-              <Button type="primary" htmlType="submit" loading={createSeriesMutation.isLoading}>
-                Create Title
-              </Button>
-            </Space>
-          </Form.Item>
         </Form>
       </Modal>
 
@@ -898,9 +893,13 @@ const SeriesList = () => {
         title="Edit Title Details"
         open={isEditModalOpen}
         onCancel={() => setIsEditModalOpen(false)}
-        footer={null}
+        onOk={() => editForm.submit()}
+        confirmLoading={editSeriesMutation.isLoading}
         destroyOnClose
-        width={550}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText="Save"
       >
         <Form form={editForm} layout="vertical" onFinish={handleEditSubmit} requiredMark>
           <Form.Item name="name" label="Title Name" rules={[{ required: true, message: 'Please input the title name' }]}>
@@ -1001,15 +1000,6 @@ const SeriesList = () => {
                 );
               })}
             </div>
-          </Form.Item>
-
-          <Form.Item className="mb-0 flex justify-end">
-            <Space>
-              <Button onClick={() => setIsEditModalOpen(false)}>Cancel</Button>
-              <Button type="primary" htmlType="submit" loading={editSeriesMutation.isLoading}>
-                Save Changes
-              </Button>
-            </Space>
           </Form.Item>
         </Form>
       </Modal>

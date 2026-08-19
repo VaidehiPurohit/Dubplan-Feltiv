@@ -18,6 +18,7 @@ export interface JobAsset {
   progress_computed?: number;
   current_stage: string | null;
   error_log: Record<string, any> | null;
+  script_type?: 'source' | 'dub';
 }
 
 // POST core/job_asset/{id}/upload/ (multipart: file_type, file) -> JobAsset
@@ -93,16 +94,28 @@ export interface Character {
   estimated_cost: number | string | null;
 }
 
+export interface DialogueTranslationVersion {
+  id: string;
+  dialogue: string;
+  translated_text: string | null;
+  edited_by_name: string | null;
+  version_number: number;
+  created: string;
+}
+
 export interface Dialogue {
   id: string;
   character: string;
   line_number: number;
   content: string;
+  original_text: string | null;
+  translated_text: string | null;
   word_count: number;
   is_song: boolean;
   emotional_tag: string | null;
   recorded: boolean;
   recorded_session: string | null;
+  versions?: DialogueTranslationVersion[];
 }
 
 export interface ActorWarning {
@@ -142,6 +155,22 @@ export interface ActorPreviousWork {
   work_status: string | null;
   notes: string | null;
   cost_per_hour: number | null;
+}
+
+export interface Writer {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  languages: string[];
+  translation_pairs: string | null;
+  years_of_experience: number | null;
+  notes: string | null;
+  is_active: boolean;
+  skills: string[];
+  portfolio_url: string | null;
+  resume: string | null;
+  rate_per_episode: number | null;
 }
 
 export interface JobCasting {

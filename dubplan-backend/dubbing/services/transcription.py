@@ -83,59 +83,66 @@ def run_transcription_job(job_asset_id: str):
     # core/views.py without a circular-import at app-loading time.
     from core.models import JobAsset
     from core.services import advance_stage, process_parse_result
-    from dubbing.services.uploads import resolve_local_path, save_pasted_text
+    from dubbing.services.uploads import local_file_context, save_pasted_text
     from dubbing.services.parser_client import parse_script
 
     asset = JobAsset.objects.get(pk=job_asset_id)
-    media_path = resolve_local_path(asset.source_media_asset_id)
 
-    try:
-        duration = _ffprobe_duration(media_path)
-    except Exception as exc:
-        asset.delivery_scripts_status = "E"
-        asset.error_log = {"stage": "transcription", "message": f"Could not read media duration: {exc}"}
-        asset.process_data = {"phase": "error"}
-        asset.save(update_fields=["delivery_scripts_status", "error_log", "process_data", "modified"])
-        return
+    with local_file_context(asset.source_media_asset_id) as media_path:
+        if not media_path:
+            asset.delivery_scripts_status = "E"
+            asset.error_log = {"stage": "transcription", "message": "No media file found."}
+            asset.process_data = {"phase": "error"}
+            asset.save(update_fields=["delivery_scripts_status", "error_log", "process_data", "modified"])
+            return
 
-    total_clips = max(1, int(duration // CHUNK_SECONDS) + (1 if duration % CHUNK_SECONDS else 0))
-    clips = [
-        {
-            "status": "pending",
-            "start_sec": i * CHUNK_SECONDS,
-            "end_sec": min((i + 1) * CHUNK_SECONDS, duration),
-        }
-        for i in range(total_clips)
-    ]
-    process_data = {"phase": "transcribing", "total": total_clips, "clips": clips}
-    _save_progress(asset, process_data)
-
-    tmp_dir = os.path.join(settings.MEDIA_ROOT, "tmp_transcription", str(asset.id))
-    os.makedirs(tmp_dir, exist_ok=True)
-
-    transcript_parts = []
-    for i, clip in enumerate(clips):
-        clip["status"] = "processing"
-        _save_progress(asset, process_data)
-
-        clip_path = os.path.join(tmp_dir, f"clip_{i}.wav")
         try:
-            _extract_clip(media_path, clip["start_sec"], clip["end_sec"] - clip["start_sec"], clip_path)
-            text = _transcribe_clip_gemini(clip_path)
-            transcript_parts.append(text)
-            clip["status"] = "done"
+            duration = _ffprobe_duration(media_path)
         except Exception as exc:
-            clip["status"] = "error"
-            clip["error"] = str(exc)
-        finally:
-            if os.path.exists(clip_path):
-                os.remove(clip_path)
+            asset.delivery_scripts_status = "E"
+            asset.error_log = {"stage": "transcription", "message": f"Could not read media duration: {exc}"}
+            asset.process_data = {"phase": "error"}
+            asset.save(update_fields=["delivery_scripts_status", "error_log", "process_data", "modified"])
+            return
+
+        total_clips = max(1, int(duration // CHUNK_SECONDS) + (1 if duration % CHUNK_SECONDS else 0))
+        clips = [
+            {
+                "status": "pending",
+                "start_sec": i * CHUNK_SECONDS,
+                "end_sec": min((i + 1) * CHUNK_SECONDS, duration),
+            }
+            for i in range(total_clips)
+        ]
+        process_data = {"phase": "transcribing", "total": total_clips, "clips": clips}
         _save_progress(asset, process_data)
 
-    try:
-        os.rmdir(tmp_dir)
-    except OSError:
-        pass  # non-empty (a clip failed to clean up) — harmless, not worth failing the job over
+        tmp_dir = os.path.join(settings.MEDIA_ROOT, "tmp_transcription", str(asset.id))
+        os.makedirs(tmp_dir, exist_ok=True)
+
+        transcript_parts = []
+        for i, clip in enumerate(clips):
+            clip["status"] = "processing"
+            _save_progress(asset, process_data)
+
+            clip_path = os.path.join(tmp_dir, f"clip_{i}.wav")
+            try:
+                _extract_clip(media_path, clip["start_sec"], clip["end_sec"] - clip["start_sec"], clip_path)
+                text = _transcribe_clip_gemini(clip_path)
+                transcript_parts.append(text)
+                clip["status"] = "done"
+            except Exception as exc:
+                clip["status"] = "error"
+                clip["error"] = str(exc)
+            finally:
+                if os.path.exists(clip_path):
+                    os.remove(clip_path)
+            _save_progress(asset, process_data)
+
+        try:
+            os.rmdir(tmp_dir)
+        except OSError:
+            pass  # non-empty (a clip failed to clean up) — harmless, not worth failing the job over
 
     full_transcript = "\n".join(part for part in transcript_parts if part)
     if not full_transcript.strip():
@@ -151,11 +158,12 @@ def run_transcription_job(job_asset_id: str):
     asset = save_pasted_text(asset, full_transcript)
     advance_stage(asset, "C001", status="initiated", remarks="Transcription complete, AI parse triggered")
     try:
-        result = parse_script(
-            file_path=resolve_local_path(asset.source_scripts_asset_id),
-            job_asset_id=str(asset.id),
-            provider="gemini",
-        )
+        with local_file_context(asset.source_scripts_asset_id) as script_path:
+            result = parse_script(
+                file_path=script_path,
+                job_asset_id=str(asset.id),
+                provider="gemini",
+            )
     except Exception as exc:
         asset.delivery_scripts_status = "E"
         asset.error_log = {"stage": "C001", "message": str(exc)}

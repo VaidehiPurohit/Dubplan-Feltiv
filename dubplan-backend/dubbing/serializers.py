@@ -131,9 +131,41 @@ class CharacterSerializer(_AutoSerializer):
         financial_fields = ['estimated_cost']
 
 
+class DialogueTranslationVersionSerializer(_AutoSerializer):
+    edited_by_name = serializers.CharField(source="edited_by.email", read_only=True)
+
+    class Meta(_AutoSerializer.Meta):
+        model = m.DialogueTranslationVersion
+
+
 class DialogueSerializer(_AutoSerializer):
+    versions = DialogueTranslationVersionSerializer(many=True, read_only=True)
+
     class Meta(_AutoSerializer.Meta):
         model = m.Dialogue
+
+    def create(self, validated_data):
+        if "original_text" not in validated_data or not validated_data["original_text"]:
+            validated_data["original_text"] = validated_data.get("content", "")
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        translated_text = validated_data.get("translated_text", None)
+        request = self.context.get("request")
+        user = request.user if request and request.user.is_authenticated else None
+
+        if not instance.original_text:
+            instance.original_text = instance.content or ""
+
+        if translated_text is not None and instance.translated_text != translated_text:
+            version_count = instance.versions.count()
+            m.DialogueTranslationVersion.objects.create(
+                dialogue=instance,
+                translated_text=instance.translated_text or "",
+                edited_by=user,
+                version_number=version_count + 1
+            )
+        return super().update(instance, validated_data)
 
 
 class ActorSerializer(_AutoSerializer):
@@ -141,6 +173,37 @@ class ActorSerializer(_AutoSerializer):
         model = m.Actor
         # Financial fields to hide from Standard Users
         financial_fields = ['cost_per_hour']
+
+
+class WriterSerializer(_AutoSerializer):
+    skills = serializers.ListField(child=serializers.CharField(), required=False, allow_null=True)
+
+    class Meta(_AutoSerializer.Meta):
+        model = m.Writer
+        # Financial fields to hide from Standard Users
+        financial_fields = ['rate_per_episode']
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        skills_str = instance.skills
+        if skills_str:
+            ret["skills"] = [s.strip() for s in skills_str.split(",") if s.strip()]
+        else:
+            ret["skills"] = []
+        return ret
+
+    def validate_skills(self, value):
+        if value is None:
+            return ""
+        return ",".join(filter(None, [s.strip() for s in value if isinstance(s, str)]))
+
+
+class TitleWriterAssignmentSerializer(_AutoSerializer):
+    writer_details = WriterSerializer(source="writer", read_only=True)
+
+    class Meta(_AutoSerializer.Meta):
+        model = m.TitleWriterAssignment
+        read_only_fields = _AutoSerializer.Meta.read_only_fields + ("assigned_by", "entity")
 
 
 class LanguageCharacterActorHistorySerializer(_AutoSerializer):

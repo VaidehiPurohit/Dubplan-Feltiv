@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import {
@@ -8,7 +8,8 @@ import {
 import {
   PlusOutlined, DeleteOutlined, EditOutlined, RightOutlined, GlobalOutlined,
   PlaySquareOutlined, ArrowRightOutlined, FolderOpenOutlined, DesktopOutlined,
-  AppstoreAddOutlined, ExclamationCircleOutlined, SortAscendingOutlined
+  AppstoreAddOutlined, ExclamationCircleOutlined, SortAscendingOutlined,
+  ContactsOutlined, UserAddOutlined
 } from '@ant-design/icons';
 import Link from 'next/link';
 import { apiInstance } from '@utils';
@@ -24,6 +25,14 @@ const TYPE_LABELS: Record<string, string> = {
   series: 'TV Series',
   movie: 'Movie',
   collection: 'Movie Collection',
+};
+
+const SKILL_LABELS: Record<string, string> = {
+  dialogue_translation: 'Dialogue Writing',
+  subtitle_translation: 'Subtitle Writing',
+  localization: 'Script Adaptation',
+  proofreading: 'Proofreading',
+  qc: 'QC',
 };
 
 export default function SeriesDetailPage() {
@@ -54,12 +63,164 @@ export default function SeriesDetailPage() {
   const [episodeCreationProgress, setEpisodeCreationProgress] = useState<{ current: number; total: number } | null>(null);
   const [dubLangCreationProgress, setDubLangCreationProgress] = useState<{ current: number; total: number } | null>(null);
 
+  const [isAssignWriterModalOpen, setIsAssignWriterModalOpen] = useState(false);
+  const [assignWriterForm] = Form.useForm();
+
+  const [isAssignUserModalOpen, setIsAssignUserModalOpen] = useState(false);
+  const [assignUserForm] = Form.useForm();
+
+  // Fetch writer assignments for this series
+  const { data: writerAssignments = [] } = useQuery<any[]>(
+    ['title-writer-assignments', seriesId],
+    () => apiInstance.get('dubbing/title-writer-assignment/', { params: { series: seriesId } }),
+    { enabled: !!seriesId }
+  );
+
+  // Fetch active writers list
+  const { data: activeWriters = [] } = useQuery<any[]>(
+    ['active-writers'],
+    () => apiInstance.get('dubbing/writer/', { params: { is_active: 'true' } }),
+    { enabled: isAssignWriterModalOpen }
+  );
+
+  // Mutation to save writer assignments
+  const assignWritersMutation = useMutation(
+    async (writerIds: string[]) => {
+      const currentIds = writerAssignments.map(wa => wa.writer);
+      const toAdd = writerIds.filter(id => !currentIds.includes(id));
+      const toRemove = writerAssignments.filter(wa => !writerIds.includes(wa.writer));
+
+      const addPromises = toAdd.map(writerId => 
+        apiInstance.post('dubbing/title-writer-assignment/', { series: seriesId, writer: writerId })
+      );
+      const removePromises = toRemove.map(wa => 
+        apiInstance.delete(`dubbing/title-writer-assignment/${wa.id}/`)
+      );
+
+      await Promise.all([...addPromises, ...removePromises]);
+    },
+    {
+      onSuccess: () => {
+        message.success('Writers updated successfully.');
+        queryClient.invalidateQueries(['title-writer-assignments', seriesId]);
+        setIsAssignWriterModalOpen(false);
+      },
+      onError: () => {
+        message.error('Failed to update writer assignments.');
+      }
+    }
+  );
+
   // Queries
   const { data: seriesData, isLoading: seriesLoading } = useQuery<Series>(
     ['series', seriesId],
     () => apiInstance.get(`dubbing/series/${seriesId}/`),
     { enabled: !!seriesId }
   );
+
+  // Fetch project assignments for this title's underlying project
+  const { data: projectAssignments = [] } = useQuery<any[]>(
+    ['project-assignments', seriesData?.project],
+    () => apiInstance.get('core/project_assignment/', { params: { project: seriesData?.project } }),
+    { enabled: !!seriesData?.project }
+  );
+
+  // Fetch all active system users (we will filter selectable options to 'user' role on the client-side)
+  const { data: systemUsers = [] } = useQuery<any[]>(
+    ['system-users'],
+    () => apiInstance.get<any, { results: any[] }>('account/user/?page_size=1000&is_active=true').then(res => res.results || []),
+    { enabled: !!seriesId }
+  );
+
+  // Mutation to save project user assignments
+  const assignUsersMutation = useMutation(
+    async (userIds: string[]) => {
+      if (!seriesData?.project) return;
+      const currentIds = projectAssignments.map(pa => pa.user);
+      const toAdd = userIds.filter(id => !currentIds.includes(id));
+      const toRemove = projectAssignments.filter(pa => !userIds.includes(pa.user));
+
+      const addPromises = toAdd.map(userId => 
+        apiInstance.post('core/project_assignment/', { project: seriesData.project, user: userId })
+      );
+      const removePromises = toRemove.map(pa => 
+        apiInstance.delete(`core/project_assignment/${pa.id}/`)
+      );
+
+      await Promise.all([...addPromises, ...removePromises]);
+    },
+    {
+      onSuccess: () => {
+        message.success('User project assignments updated successfully.');
+        queryClient.invalidateQueries(['project-assignments', seriesData?.project]);
+        setIsAssignUserModalOpen(false);
+      },
+      onError: () => {
+        message.error('Failed to update user project assignments.');
+      }
+    }
+  );
+
+  // Mutation to unassign writer
+  const unassignWriterMutation = useMutation(
+    (assignmentId: string) => apiInstance.delete(`dubbing/title-writer-assignment/${assignmentId}/`),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries(['title-writer-assignments', seriesId]);
+      },
+      onError: () => {
+        message.error('Could not remove writer assignment.');
+      }
+    }
+  );
+
+  const assignedUsersDetails = useMemo(() => {
+    const userMap = new Map(systemUsers.map(u => [u.id, u]));
+    return projectAssignments
+      .map(pa => {
+        const userObj = userMap.get(pa.user);
+        if (!userObj || userObj.role_code !== 'user') return null;
+        return {
+          assignmentId: pa.id,
+          userId: pa.user,
+          name: `${userObj.first_name || ''} ${userObj.last_name || ''}`.trim() || 'No Name',
+          email: userObj.email,
+          role: userObj.role_name || 'Standard User'
+        };
+      })
+      .filter((u): u is NonNullable<typeof u> => u !== null);
+  }, [projectAssignments, systemUsers]);
+
+  const selectOptions = useMemo(() => {
+    return systemUsers
+      .filter((u: any) => u.role_code === 'user')
+      .map((u: any) => {
+        const fullName = `${u.first_name || ''} ${u.last_name || ''}`.trim();
+        const displayLabel = fullName ? `${fullName} (${u.email})` : u.email;
+        return {
+          value: u.id,
+          label: displayLabel
+        };
+      });
+  }, [systemUsers]);
+
+  // Pre-fill writers select when open
+  useEffect(() => {
+    if (isAssignWriterModalOpen) {
+      assignWriterForm.setFieldsValue({
+        writer_ids: writerAssignments.map(wa => wa.writer)
+      });
+    }
+  }, [isAssignWriterModalOpen, writerAssignments, assignWriterForm]);
+
+  // Pre-fill users select when open (only pre-fill valid standard user assignments)
+  useEffect(() => {
+    if (isAssignUserModalOpen) {
+      assignUserForm.setFieldsValue({
+        user_ids: assignedUsersDetails.map(aud => aud.userId)
+      });
+    }
+  }, [isAssignUserModalOpen, assignedUsersDetails, assignUserForm]);
 
   const { data: seasons = [] } = useQuery<Season[]>(
     ['seasons', seriesId],
@@ -373,6 +534,16 @@ export default function SeriesDetailPage() {
             {seriesData.genre && <Text type="secondary">{seriesData.genre}</Text>}
           </Space>
         </div>
+        {canManageProjects && (
+          <Space>
+            <Button icon={<ContactsOutlined />} onClick={() => setIsAssignWriterModalOpen(true)}>
+              Assign Writers
+            </Button>
+            <Button icon={<UserAddOutlined />} onClick={() => setIsAssignUserModalOpen(true)}>
+              Assign Users
+            </Button>
+          </Space>
+        )}
       </div>
 
       <Row gutter={[24, 24]}>
@@ -589,13 +760,28 @@ export default function SeriesDetailPage() {
             {dubLanguagesWithNames.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {dubLanguagesWithNames.map(dl => (
-                  <Badge 
-                    key={dl.id} 
-                    count={canManageProjects && <Popconfirm title="Remove dub language?" onConfirm={() => removeDubLang.mutate(dl.id)}><DeleteOutlined className="text-red-500 cursor-pointer ml-1 text-xs" /></Popconfirm>} 
-                    offset={[5, 0]}
+                  <Tag 
+                    key={dl.id}
+                    color="blue" 
+                    className="group cursor-pointer m-0 py-0.5 px-2 flex items-center gap-1 transition-all rounded"
                   >
-                    <Tag color="blue" className="mr-0 text-sm py-0.5">{dl.language_name}</Tag>
-                  </Badge>
+                    <span>{dl.language_name}</span>
+                    {canManageProjects && (
+                      <Popconfirm 
+                        title="Remove dub language?" 
+                        onConfirm={(e) => { e?.stopPropagation(); removeDubLang.mutate(dl.id); }}
+                        okText="Yes"
+                        cancelText="No"
+                      >
+                        <span 
+                          onClick={(e) => e.stopPropagation()} 
+                          className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center text-[10px] text-gray-400 hover:text-red-500 font-bold"
+                        >
+                          ×
+                        </span>
+                      </Popconfirm>
+                    )}
+                  </Tag>
                 ))}
               </div>
             ) : (
@@ -603,13 +789,67 @@ export default function SeriesDetailPage() {
             )}
           </Card>
 
-          <Card title={<><AppstoreAddOutlined className="mr-2" />Character Registries</>} size="small">
-            <Button block type="dashed" className="mb-2 text-left justify-start" icon={<AppstoreAddOutlined />} onClick={() => router.push(`/series/${seriesId}/master-characters`)}>
-              Series Master Registry
-            </Button>
-            <Text type="secondary" className="text-[10px] leading-tight block">
-              A top-level registry layer for shared series characters before language-specific matching.
-            </Text>
+          <Card 
+            title={<><ContactsOutlined className="mr-2" />Assigned Writers</>}
+            size="small"
+            extra={canManageProjects && <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => setIsAssignWriterModalOpen(true)} />}
+          >
+            {writerAssignments.length > 0 ? (
+              <div className="space-y-1.5 text-xs">
+                {writerAssignments.map((assignment: any) => {
+                  const writer = assignment.writer_details;
+                  if (!writer) return null;
+                  return (
+                    <div key={assignment.id} className="flex justify-between items-center py-1 border-b border-b-gray-100 last:border-b-0">
+                      <Text>{writer.name}</Text>
+                      {canManageProjects && (
+                        <Popconfirm 
+                          title="Remove writer assignment?" 
+                          onConfirm={() => unassignWriterMutation.mutate(assignment.id)}
+                          okText="Yes"
+                          cancelText="No"
+                        >
+                          <Button size="small" type="link" danger className="p-0 text-[10px]">Remove</Button>
+                        </Popconfirm>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <Text type="secondary" className="text-xs">No writers assigned yet.</Text>
+            )}
+          </Card>
+
+          <Card 
+            title={<><UserAddOutlined className="mr-2" />Assigned Users</>}
+            size="small"
+            extra={canManageProjects && <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => setIsAssignUserModalOpen(true)} />}
+          >
+            {assignedUsersDetails.length > 0 ? (
+              <div className="space-y-2 text-xs">
+                {assignedUsersDetails.map((user: any) => (
+                  <div key={user.assignmentId} className="flex justify-between items-start py-1 border-b border-b-gray-100 last:border-b-0">
+                    <div>
+                      <Text strong className="block text-xs">{user.name}</Text>
+                      <Text type="secondary" style={{ fontSize: '10px' }} className="block">{user.email}</Text>
+                    </div>
+                    {canManageProjects && (
+                      <Popconfirm 
+                        title="Remove user project assignment?" 
+                        onConfirm={() => assignUsersMutation.mutate(projectAssignments.filter(pa => pa.user !== user.userId).map(pa => pa.user))}
+                        okText="Yes"
+                        cancelText="No"
+                      >
+                        <Button size="small" type="link" danger className="p-0 text-[10px] mt-1">Remove</Button>
+                      </Popconfirm>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Text type="secondary" className="text-xs">No users assigned yet.</Text>
+            )}
           </Card>
 
           <Card title="Summary" size="small">
@@ -632,6 +872,10 @@ export default function SeriesDetailPage() {
         onCancel={() => setIsSeasonModalOpen(false)}
         onOk={() => seasonForm.submit()}
         confirmLoading={createSeason.isLoading}
+        width={680}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText="Create"
       >
         <Form form={seasonForm} layout="vertical" onFinish={(v) => createSeason.mutate(v)}>
           <Form.Item name="season_number" label="Season Number" rules={[{ required: true }]}><InputNumber className="w-full" min={1} /></Form.Item>
@@ -653,6 +897,10 @@ export default function SeriesDetailPage() {
         cancelButtonProps={{ disabled: createEpisode.isLoading || updateEpisode.isLoading }}
         closable={!createEpisode.isLoading && !updateEpisode.isLoading}
         maskClosable={!createEpisode.isLoading && !updateEpisode.isLoading}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText={editingEpisode ? "Save" : "Create"}
       >
         {episodeCreationProgress && (
           <Alert
@@ -707,6 +955,10 @@ export default function SeriesDetailPage() {
         cancelButtonProps={{ disabled: addDubLanguage.isLoading }}
         closable={!addDubLanguage.isLoading}
         maskClosable={!addDubLanguage.isLoading}
+        width={680}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText="Add"
       >
         {dubLangCreationProgress && (
           <Alert
@@ -755,6 +1007,62 @@ export default function SeriesDetailPage() {
           )}
         </Form>
       </Modal>
+
+      {/* Assign Writers Modal */}
+      <Modal
+        title="Assign Writers"
+        open={isAssignWriterModalOpen}
+        onCancel={() => {
+          setIsAssignWriterModalOpen(false);
+          assignWriterForm.resetFields();
+        }}
+        onOk={() => assignWriterForm.submit()}
+        confirmLoading={assignWritersMutation.isLoading}
+        width={680}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText="Save"
+      >
+        <Form form={assignWriterForm} layout="vertical" onFinish={(v) => assignWritersMutation.mutate(v.writer_ids || [])}>
+          <Form.Item name="writer_ids" label="Select Writers (Multi-select)" rules={[{ required: true, message: 'Please select at least one writer' }]}>
+            <Select mode="multiple" showSearch placeholder="Select writers" optionFilterProp="children">
+              {activeWriters.map((w: any) => (
+                <Option key={w.id} value={w.id}>
+                  {w.name}
+                </Option>
+              ))}
+            </Select>
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Assign Users Modal */}
+      <Modal
+        title="Assign Users"
+        open={isAssignUserModalOpen}
+        onCancel={() => {
+          setIsAssignUserModalOpen(false);
+          assignUserForm.resetFields();
+        }}
+        onOk={() => assignUserForm.submit()}
+        confirmLoading={assignUsersMutation.isLoading}
+        width={680}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
+        cancelText="Cancel"
+        okText="Save"
+      >
+        <Form form={assignUserForm} layout="vertical" onFinish={(v) => assignUsersMutation.mutate(v.user_ids || [])}>
+          <Form.Item name="user_ids" label="Select System Users (Multi-select)" rules={[{ required: true, message: 'Please select at least one user' }]}>
+            <Select 
+              mode="multiple" 
+              showSearch 
+              placeholder="Select users" 
+              optionFilterProp="label"
+              options={selectOptions}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
@@ -800,21 +1108,32 @@ function EpisodeRow({
           const proj = getProject(episode.id, dl.id);
           if (!proj) return null;
           return (
-            <Badge 
+            <Tag 
               key={proj.id}
-              count={canManageProjects && (
-                <Popconfirm title="Delete project?" onConfirm={() => onDeleteProject(proj.id)}>
-                  <DeleteOutlined className="text-red-500 bg-white rounded-full cursor-pointer hover:scale-110 transition-transform" />
-                </Popconfirm>
-              )}
-              offset={[0, -2]}
+              color="blue" 
+              className="group cursor-pointer m-0 py-0.5 px-2 flex items-center gap-1 transition-all rounded"
             >
               <Link href={`/project/${proj.id}`}>
-                <Tag color="blue" className="cursor-pointer m-0 hover:bg-blue-100 transition-colors flex items-center gap-1 font-semibold text-[11px]">
+                <span className="font-semibold text-[11px] text-blue-600 hover:text-blue-800 flex items-center gap-1">
                   {dl.language_name} <RightOutlined className="text-[8px]" />
-                </Tag>
+                </span>
               </Link>
-            </Badge>
+              {canManageProjects && (
+                <Popconfirm 
+                  title="Delete project?" 
+                  onConfirm={(e) => { e?.stopPropagation(); onDeleteProject(proj.id); }}
+                  okText="Yes"
+                  cancelText="No"
+                >
+                  <span 
+                    onClick={(e) => e.stopPropagation()} 
+                    className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center text-[10px] text-gray-400 hover:text-red-500 font-bold"
+                  >
+                    ×
+                  </span>
+                </Popconfirm>
+              )}
+            </Tag>
           );
         })}
         {canManageProjects && (

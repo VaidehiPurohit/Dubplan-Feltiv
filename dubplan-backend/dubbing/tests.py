@@ -480,3 +480,330 @@ class DialogueTranslationTestCase(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.data["translated_content"], "मैं वह हूँ जो दस्तक देता है।")
             mock_translate.assert_called_once_with("I am the one who knocks.", "English", "Hindi")
+
+
+class WriterAPITestCase(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from django.contrib.auth import get_user_model
+        from account.models import UserRoleMap, EntityMaster
+        from internal.models import RoleType, Language
+        
+        self.client = APIClient()
+        User = get_user_model()
+        
+        self.admin_role, _ = RoleType.objects.get_or_create(code="admin", defaults={"name": "Admin", "status": 1})
+        self.feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+        
+        self.admin_user = User.objects.create_user(
+            email="admin_writer_test@dubplan.local",
+            password="password123",
+            entity=self.feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=self.admin_user, entity=self.feltiv, role_type=self.admin_role)
+        self.client.force_authenticate(user=self.admin_user)
+        
+        self.hi, _ = Language.objects.get_or_create(lang_code="hi", defaults={"language": "Hindi", "status": 1})
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+
+    def test_writer_crud_and_custom_actions(self):
+        # Create a writer
+        payload = {
+            "name": "Jane Doe",
+            "email": "jane@example.com",
+            "phone": "123456",
+            "translation_pairs": "English -> Hindi",
+            "years_of_experience": 5,
+            "skills": ["dialogue_translation", "localization"],
+            "languages": [str(self.hi.id)],
+            "is_active": True,
+            "rate_per_episode": 1250.50,
+        }
+        
+        # POST
+        res = self.client.post("/api/v1/dubbing/writer/", payload, format="json")
+        self.assertEqual(res.status_code, 201)
+        writer_id = res.data["id"]
+        self.assertEqual(res.data["name"], "Jane Doe")
+        self.assertEqual(res.data["skills"], ["dialogue_translation", "localization"])
+        self.assertEqual(float(res.data["rate_per_episode"]), 1250.50)
+        self.assertEqual(res.data["entity"], str(self.feltiv.id))  # Tenant isolation entity auto-assigned!
+
+        # GET
+        res = self.client.get(f"/api/v1/dubbing/writer/{writer_id}/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["name"], "Jane Doe")
+        self.assertEqual(res.data["skills"], ["dialogue_translation", "localization"])
+        self.assertEqual(float(res.data["rate_per_episode"]), 1250.50)
+
+        # PATCH
+        res = self.client.patch(f"/api/v1/dubbing/writer/{writer_id}/", {"name": "Jane Smith", "rate_per_episode": 1500.00}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["name"], "Jane Smith")
+        self.assertEqual(float(res.data["rate_per_episode"]), 1500.00)
+
+        # DEACTIVATE (POST custom action)
+        res = self.client.post(f"/api/v1/dubbing/writer/{writer_id}/deactivate/")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.data["is_active"])
+
+        # REACTIVATE (POST custom action)
+        res = self.client.post(f"/api/v1/dubbing/writer/{writer_id}/reactivate/")
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["is_active"])
+
+        # SEARCH
+        res = self.client.get("/api/v1/dubbing/writer/?search=Smith")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data), 1)
+
+        res = self.client.get("/api/v1/dubbing/writer/?search=Nonexistent")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data), 0)
+
+        # DELETE
+        res = self.client.delete(f"/api/v1/dubbing/writer/{writer_id}/")
+        self.assertEqual(res.status_code, 204)
+
+
+class TitleWriterAssignmentAPITestCase(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from django.contrib.auth import get_user_model
+        from account.models import UserRoleMap, EntityMaster
+        from internal.models import RoleType, Language
+        from core.models import ProjectHeader
+        from dubbing.models import Series, Writer
+        
+        self.client = APIClient()
+        User = get_user_model()
+        
+        self.admin_role, _ = RoleType.objects.get_or_create(code="admin", defaults={"name": "Admin", "status": 1})
+        self.user_role, _ = RoleType.objects.get_or_create(code="user", defaults={"name": "User", "status": 1})
+        self.feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+        
+        # Admin
+        self.admin_user = User.objects.create_user(
+            email="admin_assign_test@dubplan.local",
+            password="password123",
+            entity=self.feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=self.admin_user, entity=self.feltiv, role_type=self.admin_role)
+        
+        # Standard writer user
+        self.writer_user = User.objects.create_user(
+            email="writer_user@dubplan.local",
+            password="password123",
+            entity=self.feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=self.writer_user, entity=self.feltiv, role_type=self.user_role)
+        
+        self.client.force_authenticate(user=self.admin_user)
+        
+        # Project & Series
+        from core.models import ProductGroup
+        self.pg_assign = ProductGroup.objects.create(code="DB_ASSIGN", name="Dubbing Group", status=1)
+        self.proj = ProjectHeader.objects.create(name="Project 1", entity=self.feltiv, product_group=self.pg_assign)
+        self.series = Series.objects.create(name="Breaking Bad", project=self.proj)
+        self.series_unassigned = Series.objects.create(name="Stranger Things", project=self.proj)
+        
+        # Writer profile matching standard writer user's email
+        self.writer_profile = Writer.objects.create(
+            name="Writer Person",
+            email="writer_user@dubplan.local",
+            entity=self.feltiv,
+            is_active=True
+        )
+
+    def test_writer_assignment_crud_and_rbac(self):
+        from dubbing.serializers import SeriesSerializer, WriterSerializer
+        from account.serializers import UserProfileSerializer
+        from core.models import ProjectAssignment
+        
+        series_hash_id = SeriesSerializer(self.series).data["id"]
+        writer_hash_id = WriterSerializer(self.writer_profile).data["id"]
+        entity_hash_id = UserProfileSerializer(self.admin_user).data["entity"]
+        admin_hash_id = UserProfileSerializer(self.admin_user).data["id"]
+
+        # Create assignment via Admin
+        payload = {
+            "series": series_hash_id,
+            "writer": writer_hash_id,
+        }
+        res = self.client.post("/api/v1/dubbing/title-writer-assignment/", payload, format="json")
+        self.assertEqual(res.status_code, 201)
+        assignment_id = res.data["id"]
+        self.assertEqual(res.data["entity"], entity_hash_id)
+        self.assertEqual(res.data["assigned_by"], admin_hash_id)
+
+        # Test Writer Visibility (Standard User) — they should see nothing as they have no ProjectAssignment
+        self.client.force_authenticate(user=self.writer_user)
+        res = self.client.get("/api/v1/dubbing/series/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data), 0)
+
+        # Assign project directly (standard system-wide User Project Assignment)
+        ProjectAssignment.objects.create(user=self.writer_user, project=self.proj)
+        res = self.client.get("/api/v1/dubbing/series/")
+        self.assertEqual(res.status_code, 200)
+        series_names = [s["name"] for s in res.data]
+        self.assertIn("Breaking Bad", series_names)
+        self.assertIn("Stranger Things", series_names)
+
+        # Unassign writer via Admin
+        self.client.force_authenticate(user=self.admin_user)
+        res = self.client.delete(f"/api/v1/dubbing/title-writer-assignment/{assignment_id}/")
+        self.assertEqual(res.status_code, 204)
+
+
+class SafeReparseTestCase(TestCase):
+    def setUp(self):
+        from internal.models import Language
+        from core.models import ProductGroup, ProjectHeader, JobHeader, JobAsset
+        from dubbing.models import Series, SeriesDubLanguage, Episode, JobEpisodeMap
+
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+        self.hi, _ = Language.objects.get_or_create(lang_code="hi", defaults={"language": "Hindi", "status": 1})
+
+        self.group, _ = ProductGroup.objects.get_or_create(code="DUB", defaults={"name": "Dubbing", "status": 1})
+        self.proj = ProjectHeader.objects.create(
+            name="Stranger Things",
+            code="P_STRANGER",
+            product_group=self.group
+        )
+        self.job = JobHeader.objects.create(
+            name="ST S01E01 - Hindi",
+            code="J_STRANGER_HI",
+            project=self.proj
+        )
+        self.asset = JobAsset.objects.create(
+            project=self.proj,
+            job=self.job,
+            source_scripts_status="U",
+            source_scripts_asset_id="st_s01e01_script.pdf"
+        )
+
+    def test_safe_reparse_preserves_manual_work(self):
+        from dubbing.models import Character, Dialogue, DialogueTranslationVersion
+        from dubbing.services.materialize import materialize_script
+        
+        # 1. Parse initial script version
+        process_data_1 = {
+            "characters": [
+                {"name": "Eleven", "gender": "female", "age_range": "child", "importance": "main"}
+            ],
+            "dialogues": [
+                {"character_name": "Eleven", "text": "Eggos."},
+                {"character_name": "Eleven", "text": "No."}
+            ]
+        }
+        
+        chars_1 = materialize_script(self.asset, process_data_1)
+        self.assertEqual(len(chars_1), 1)
+        self.assertEqual(Dialogue.objects.filter(character=chars_1[0]).count(), 2)
+        
+        dialogue1 = Dialogue.objects.get(character=chars_1[0], line_number=1)
+        dialogue2 = Dialogue.objects.get(character=chars_1[0], line_number=2)
+        
+        dialogue1_id = dialogue1.id
+        dialogue2_id = dialogue2.id
+        
+        # Apply manual translation work to dialogue 1
+        dialogue1.translated_text = "एगोज़।"
+        dialogue1.save()
+        
+        # Apply manual translation work + custom original_text to dialogue 2
+        dialogue2.original_text = "Custom No."
+        dialogue2.translated_text = "नहीं।"
+        dialogue2.save()
+        
+        # Create a revision version for dialogue 2
+        DialogueTranslationVersion.objects.create(
+            dialogue=dialogue2,
+            translated_text="नहीं (v1)",
+            version_number=1
+        )
+        
+        # 2. Simulate re-parsing with an updated script
+        process_data_2 = {
+            "characters": [
+                {"name": "Eleven", "gender": "female", "age_range": "child", "importance": "main"}
+            ],
+            "dialogues": [
+                {"character_name": "Eleven", "text": "Eggos."},  # Matched (idx 1)
+                {"character_name": "Eleven", "text": "No."},     # Matched (idx 2)
+                {"character_name": "Eleven", "text": "Friends don't lie."} # Brand-new line (idx 3)
+            ]
+        }
+        
+        chars_2 = materialize_script(self.asset, process_data_2)
+        self.assertEqual(len(chars_2), 1)
+        
+        # Refresh and inspect the database
+        Eleven_char = chars_2[0]
+        all_lines = list(Dialogue.objects.filter(character=Eleven_char, is_deleted=False))
+        self.assertEqual(len(all_lines), 3)
+        
+        reparsed_line1 = Dialogue.objects.get(character=Eleven_char, line_number=1)
+        reparsed_line2 = Dialogue.objects.get(character=Eleven_char, line_number=2)
+        reparsed_line3 = Dialogue.objects.get(character=Eleven_char, line_number=3)
+        
+        # Dialogue IDs must remain completely unchanged
+        self.assertEqual(reparsed_line1.id, dialogue1_id)
+        self.assertEqual(reparsed_line2.id, dialogue2_id)
+        
+        # Manual translations must be perfectly preserved
+        self.assertEqual(reparsed_line1.translated_text, "एगोज़।")
+        self.assertEqual(reparsed_line2.translated_text, "नहीं।")
+        
+        # Custom original_text edits must remain fully intact
+        self.assertEqual(reparsed_line2.original_text, "Custom No.")
+        
+        # Revision history must be preserved
+        self.assertEqual(reparsed_line2.versions.count(), 1)
+        self.assertEqual(reparsed_line2.versions.first().translated_text, "नहीं (v1)")
+        
+        # Newly added script line must create a brand-new active Dialogue row
+        self.assertNotEqual(reparsed_line3.id, dialogue1_id)
+        self.assertNotEqual(reparsed_line3.id, dialogue2_id)
+        self.assertEqual(reparsed_line3.content, "Friends don't lie.")
+        self.assertFalse(reparsed_line3.is_deleted)
+
+    def test_safe_reparse_soft_deletes_removed_lines(self):
+        from dubbing.models import Character, Dialogue
+        from dubbing.services.materialize import materialize_script
+        
+        # 1. Parse original script
+        process_data_1 = {
+            "characters": [{"name": "Dustin", "gender": "male", "age_range": "child", "importance": "main"}],
+            "dialogues": [
+                {"character_name": "Dustin", "text": "We found her."},
+                {"character_name": "Dustin", "text": "She's cool."}
+            ]
+        }
+        chars_1 = materialize_script(self.asset, process_data_1)
+        dialogue2_id = Dialogue.objects.get(character=chars_1[0], line_number=2).id
+        
+        # 2. Re-parse with line 2 removed
+        process_data_2 = {
+            "characters": [{"name": "Dustin", "gender": "male", "age_range": "child", "importance": "main"}],
+            "dialogues": [
+                {"character_name": "Dustin", "text": "We found her."}
+            ]
+        }
+        chars_2 = materialize_script(self.asset, process_data_2)
+        
+        # Check that we only have 1 active line
+        active_lines = Dialogue.objects.filter(character=chars_2[0], is_deleted=False)
+        self.assertEqual(active_lines.count(), 1)
+        self.assertEqual(active_lines.first().content, "We found her.")
+        
+        # Check that the removed line is soft-deleted (is_deleted=True) instead of hard-deleted
+        removed_line = Dialogue.objects.get(id=dialogue2_id)
+        self.assertTrue(removed_line.is_deleted)
+
+
+

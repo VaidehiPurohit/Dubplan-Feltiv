@@ -194,6 +194,8 @@ class Dialogue(CustomTimeStampedModel):
     character = models.ForeignKey(Character, on_delete=models.CASCADE, related_name="dialogues")
     line_number = models.PositiveIntegerField()
     content = models.TextField()
+    original_text = models.TextField(null=True, blank=True)
+    translated_text = models.TextField(null=True, blank=True)
     word_count = models.PositiveIntegerField(default=0)
     is_song = models.BooleanField(default=False)
     emotional_tag = models.CharField(max_length=100, null=True, blank=True)
@@ -219,6 +221,23 @@ class Dialogue(CustomTimeStampedModel):
     def restore(self):
         self.is_deleted = False
         self.save(update_fields=["is_deleted", "modified"])
+
+
+class DialogueTranslationVersion(CustomTimeStampedModel):
+    dialogue = models.ForeignKey(
+        "dubbing.Dialogue", on_delete=models.CASCADE, related_name="versions"
+    )
+    translated_text = models.TextField(null=True, blank=True)
+    edited_by = models.ForeignKey(
+        "account.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    version_number = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ["version_number"]
+
+    def __str__(self):
+        return f"{self.dialogue} V{self.version_number}"
 
 
 # =============================================================================
@@ -307,6 +326,67 @@ class ActorPreviousWork(CustomTimeStampedModel):
 
     def __str__(self):
         return f"{self.actor} - {self.project_title}"
+
+
+class Writer(CustomTimeStampedModel):
+    """
+    Translation / localisation writer profile.
+    Separate from Actor — shares no DB table but shares the same entity-level
+    tenant-isolation approach.
+    """
+
+    SKILL_CHOICES = (
+        ("dialogue_translation",  "Dialogue Translation"),
+        ("subtitle_translation",  "Subtitle Translation"),
+        ("localization",          "Localization"),
+        ("proofreading",          "Proofreading"),
+        ("qc",                    "QC"),
+    )
+
+    name                = models.CharField(max_length=200)
+    email               = models.EmailField(null=True, blank=True)
+    phone               = models.CharField(max_length=30, null=True, blank=True)
+    languages           = models.ManyToManyField(Language, blank=True, related_name="writers")
+    translation_pairs   = models.CharField(
+        max_length=500, null=True, blank=True,
+        help_text="e.g. 'Japanese → Hindi, Japanese → Tamil'"
+    )
+    years_of_experience = models.PositiveIntegerField(null=True, blank=True)
+    notes               = models.TextField(null=True, blank=True)
+    is_active           = models.BooleanField(default=True)
+    # Professional skills — stored as a comma-joined string of SKILL_CHOICES keys
+    skills              = models.CharField(max_length=500, null=True, blank=True)
+    portfolio_url       = models.URLField(max_length=500, null=True, blank=True)
+    resume              = models.FileField(upload_to="writer_resumes/", null=True, blank=True)
+    rate_per_episode    = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    entity              = models.ForeignKey(
+        "account.EntityMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    def __str__(self):
+        return self.name
+
+
+class TitleWriterAssignment(CustomTimeStampedModel):
+    series = models.ForeignKey(
+        "dubbing.Series", on_delete=models.CASCADE, related_name="writer_assignments"
+    )
+    writer = models.ForeignKey(
+        "dubbing.Writer", on_delete=models.CASCADE, related_name="title_assignments"
+    )
+    assigned_by = models.ForeignKey(
+        "account.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    status = models.CharField(max_length=20, default="active")
+    entity = models.ForeignKey(
+        "account.EntityMaster", on_delete=models.CASCADE, related_name="+"
+    )
+
+    class Meta:
+        unique_together = ("series", "writer")
+
+    def __str__(self):
+        return f"{self.writer.name} assigned to {self.series.name}"
 
 
 class JobCasting(CustomTimeStampedModel):

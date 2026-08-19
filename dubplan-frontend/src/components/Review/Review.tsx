@@ -107,6 +107,7 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
       { enabled: !!assetId }
     );
   const characterList = useMemo(() => characters ?? [], [characters]);
+  const isDubScript = asset?.script_type === 'dub';
 
   // One dialogue-list query per character, run in parallel. The backend has
   // no "all dialogues for an asset" endpoint — only `dubbing/dialogue/
@@ -184,6 +185,38 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
   const [translatingId, setTranslatingId] = useState<string | null>(null);
   const [translationsCache, setTranslationsCache] = useState<Record<string, string>>({});
 
+  const [editingTranslationLineId, setEditingTranslationLineId] = useState<string | null>(null);
+  const [editedOriginalText, setEditOriginalText] = useState<string>('');
+  const [editedTranslationText, setEditTranslationText] = useState<string>('');
+
+  const saveTranslationMutation = useMutation(
+    ({ id, originalText, translatedText }: { id: string; originalText: string; translatedText: string }) => 
+      apiInstance.patch(`dubbing/dialogue/${id}/`, { 
+        original_text: originalText,
+        content: originalText,
+        translated_text: translatedText 
+      }),
+    {
+      onSuccess: () => {
+        message.success('Dialogue saved successfully');
+        queryClient.invalidateQueries(['dialogues']);
+        setEditingTranslationLineId(null);
+      },
+      onError: (err: any) => {
+        const detail = err?.response?.data?.detail || 'Failed to save translation';
+        message.error(detail);
+      }
+    }
+  );
+
+  const handleSaveTranslation = (id: string) => {
+    saveTranslationMutation.mutate({ 
+      id, 
+      originalText: editedOriginalText,
+      translatedText: editedTranslationText 
+    });
+  };
+
   const updateDialogueMutation = useMutation(
     ({
       id,
@@ -225,9 +258,17 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
   >(
     (lineId) => apiInstance.post(`dubbing/dialogue/${lineId}/translate/`),
     {
-      onSuccess: (data, lineId) => {
-        setTranslationsCache((prev) => ({ ...prev, [lineId]: data.translated_content }));
-        setExpandedTranslationId(lineId);
+      onSuccess: async (data, lineId) => {
+        try {
+          await apiInstance.patch(`dubbing/dialogue/${lineId}/`, {
+            translated_text: data.translated_content
+          });
+          setTranslationsCache((prev) => ({ ...prev, [lineId]: data.translated_content }));
+          queryClient.invalidateQueries(['dialogues']);
+          message.success('Translation generated and saved');
+        } catch (patchErr) {
+          message.error('Translation generated but failed to save to database');
+        }
       },
       onError: (err: any) => {
         const errorMsg = err?.response?.data?.detail || err?.message || 'Translation failed. Please try again.';
@@ -906,76 +947,214 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
                         </Text>
                       </div>
 
-                      {/* Click text to seek player */}
-                      <div
-                        className="mb-2 hover:bg-black/5 p-1 rounded transition-colors duration-100"
-                        onClick={() => seekTo(line.startTime)}
-                        ref={(el) => {
-                          itemRefs.current[line.id] = el;
-                        }}
-                      >
-                        <Text className="text-gray-800 text-sm leading-relaxed">{line.content}</Text>
-                      </div>
-
-                      <div className="flex justify-between items-center border-t border-t-gray-100/60 pt-2 text-xs">
-                        <Button
-                          type="link"
-                          size="small"
-                          className="p-0 text-xs text-blue-500 font-medium"
-                          loading={isTranslating}
-                          onClick={() => handleTranslateClick(line.id, line.content)}
+                      {/* Click text to seek player - only for non-dub scripts */}
+                      {!isDubScript && (
+                        <div
+                          className="mb-2 hover:bg-black/5 p-1 rounded transition-colors duration-100"
+                          onClick={() => seekTo(line.startTime)}
+                          ref={(el) => {
+                            itemRefs.current[line.id] = el;
+                          }}
                         >
-                          {isExpanded ? 'Hide Translation' : 'Translate'}
-                        </Button>
-
-                        <div className="flex items-center gap-1">
-                          {canEditDialogue && (
-                            <Button
-                              size="small"
-                              type="text"
-                              icon={<EditOutlined className="text-gray-400 hover:text-blue-500" />}
-                              onClick={() => startEdit(line)}
-                            />
-                          )}
-
-                          {canManage && (
-                            <Popconfirm
-                              title={`Delete line ${line.line_number}?`}
-                              okText="Delete"
-                              okButtonProps={{ danger: true }}
-                              onConfirm={() => deleteDialogueMutation.mutate(line.id)}
-                            >
-                              <Button
-                                size="small"
-                                type="text"
-                                danger
-                                icon={<DeleteOutlined className="text-gray-400 hover:text-red-500" />}
-                                loading={
-                                  deleteDialogueMutation.isLoading &&
-                                  deleteDialogueMutation.variables === line.id
-                                }
-                              />
-                            </Popconfirm>
-                          )}
+                          <Text className="text-gray-800 text-sm leading-relaxed">{line.content}</Text>
                         </div>
-                      </div>
+                      )}
 
-                      {/* On-demand translation text area */}
-                      {isExpanded && translationsCache[line.id] && (
-                        <div className="mt-3 p-2.5 bg-gray-50 rounded border border-gray-100 text-xs space-y-1.5">
+                      {/* If script type is Dub Script, show Dub Dialogue directly */}
+                      {isDubScript ? (
+                        <div className="mt-2 p-3 bg-gray-50 rounded border border-gray-100 text-xs space-y-2">
+                          <div className="flex justify-between items-center">
+                            <Text type="secondary" strong style={{ fontSize: '10px' }} className="uppercase block tracking-wider text-gray-400">
+                              Dub Dialogue
+                            </Text>
+                            <div className="flex items-center gap-1">
+                              {canEditDialogue && (
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  icon={<EditOutlined className="text-gray-400 hover:text-blue-500" />}
+                                  onClick={() => startEdit(line)}
+                                />
+                              )}
+                              {canManage && (
+                                <Popconfirm
+                                  title={`Delete line ${line.line_number}?`}
+                                  okText="Delete"
+                                  okButtonProps={{ danger: true }}
+                                  onConfirm={() => deleteDialogueMutation.mutate(line.id)}
+                                >
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    danger
+                                    icon={<DeleteOutlined className="text-gray-400 hover:text-red-500" />}
+                                    loading={
+                                      deleteDialogueMutation.isLoading &&
+                                      deleteDialogueMutation.variables === line.id
+                                    }
+                                  />
+                                </Popconfirm>
+                              )}
+                            </div>
+                          </div>
                           <div>
-                            <Text type="secondary" strong style={{ fontSize: '10px' }} className="uppercase block tracking-wider mb-0.5">
-                              Original
-                            </Text>
-                            <Text className="text-gray-600 block">{line.content}</Text>
-                          </div>
-                          <div className="pt-2 border-t border-t-gray-200/60">
-                            <Text type="secondary" strong style={{ fontSize: '10px' }} className="uppercase block tracking-wider mb-0.5">
-                              TRANSLATION
-                            </Text>
-                            <Text className="text-gray-800 font-medium block">{translationsCache[line.id]}</Text>
+                            {editingTranslationLineId === line.id ? (
+                              <div className="space-y-2 mt-1.5">
+                                <Input.TextArea
+                                  rows={3}
+                                  value={editedTranslationText}
+                                  onChange={(e) => setEditTranslationText(e.target.value)}
+                                  placeholder="Type dub script line..."
+                                />
+                                <Space size={8}>
+                                  <Button 
+                                    size="small" 
+                                    type="primary" 
+                                    onClick={() => handleSaveTranslation(line.id)}
+                                    loading={saveTranslationMutation.isLoading}
+                                  >
+                                    Save
+                                  </Button>
+                                  <Button 
+                                    size="small" 
+                                    onClick={() => setEditingTranslationLineId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </Space>
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                <Text className="text-gray-800 font-medium block leading-relaxed">
+                                  {line.translated_text || <Text italic type="secondary">No dub text yet.</Text>}
+                                </Text>
+                                {canEditDialogue && (
+                                  <Button
+                                    size="small"
+                                    type="link"
+                                    icon={<EditOutlined />}
+                                    className="p-0 text-xs text-blue-500 font-medium"
+                                    onClick={() => {
+                                      setEditingTranslationLineId(line.id);
+                                      setEditOriginalText(line.original_text || line.content || '');
+                                      setEditTranslationText(line.translated_text || '');
+                                    }}
+                                  >
+                                    Edit Dub Dialogue
+                                  </Button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
+                      ) : (
+                        // Standard Source Script Flow (Original Dialogue & Dub Dialogue both visible)
+                        <>
+                          <div className="flex justify-between items-center border-t border-t-gray-100/60 pt-2 text-xs">
+                            <div>
+                              {canEditDialogue && (
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  className="p-0 text-xs text-blue-500 font-medium"
+                                  loading={isTranslating}
+                                  onClick={() => handleTranslateClick(line.id, line.content)}
+                                >
+                                  {(line.translated_text || translationsCache[line.id]) ? 'Re-translate' : 'Auto Translate'}
+                                </Button>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              {canEditDialogue && (
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  icon={<EditOutlined className="text-gray-400 hover:text-blue-500" />}
+                                  onClick={() => startEdit(line)}
+                                />
+                              )}
+
+                              {canManage && (
+                                <Popconfirm
+                                  title={`Delete line ${line.line_number}?`}
+                                  okText="Delete"
+                                  okButtonProps={{ danger: true }}
+                                  onConfirm={() => deleteDialogueMutation.mutate(line.id)}
+                                >
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    danger
+                                    icon={<DeleteOutlined className="text-gray-400 hover:text-red-500" />}
+                                    loading={
+                                      deleteDialogueMutation.isLoading &&
+                                      deleteDialogueMutation.variables === line.id
+                                    }
+                                  />
+                                </Popconfirm>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Render the Dub Dialogue section only if a translation exists or we are currently editing */}
+                          {(line.translated_text || translationsCache[line.id] || editingTranslationLineId === line.id) && (
+                            <div className="mt-3 p-3 bg-gray-50 rounded border border-gray-100 text-xs space-y-2">
+                              <div>
+                                <Text type="secondary" strong style={{ fontSize: '10px' }} className="uppercase block tracking-wider mb-1 text-gray-400">
+                                  Dub Dialogue
+                                </Text>
+                                {editingTranslationLineId === line.id ? (
+                                  <div className="space-y-2 mt-1.5">
+                                    <Input.TextArea
+                                      rows={2}
+                                      value={editedTranslationText}
+                                      onChange={(e) => setEditTranslationText(e.target.value)}
+                                      placeholder="Type dub script line..."
+                                    />
+                                    <Space size={8}>
+                                      <Button 
+                                        size="small" 
+                                        type="primary" 
+                                        onClick={() => handleSaveTranslation(line.id)}
+                                        loading={saveTranslationMutation.isLoading}
+                                      >
+                                        Save
+                                      </Button>
+                                      <Button 
+                                        size="small" 
+                                        onClick={() => setEditingTranslationLineId(null)}
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </Space>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    <Text className="text-gray-800 font-medium block leading-relaxed">
+                                      {line.translated_text || translationsCache[line.id]}
+                                    </Text>
+                                    {canEditDialogue && (
+                                      <Button
+                                        size="small"
+                                        type="link"
+                                        icon={<EditOutlined />}
+                                        className="p-0 text-xs text-blue-500 font-medium"
+                                        onClick={() => {
+                                          setEditingTranslationLineId(line.id);
+                                          setEditOriginalText(line.original_text || line.content || '');
+                                          setEditTranslationText(line.translated_text || translationsCache[line.id] || '');
+                                        }}
+                                      >
+                                        Edit Dub Dialogue
+                                      </Button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </>
                       )}
                     </Card>
                   );
@@ -1012,6 +1191,8 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
           });
         }}
         confirmLoading={updateDialogueMutation.isLoading}
+        width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
         okText="Save"
         cancelText="Cancel"
       >

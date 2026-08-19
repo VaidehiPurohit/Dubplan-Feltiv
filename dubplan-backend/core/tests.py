@@ -95,6 +95,10 @@ class ScriptParseTestCase(TestCase):
         }
 
         # Setup asset with an existing file (e.g., uploaded Excel file flow)
+        from django.core.files.storage import default_storage
+        from django.core.files.base import ContentFile
+        default_storage.save("uploads/scripts/existing.xlsx", ContentFile(b"dummy_content"))
+
         self.asset.source_scripts_asset_id = "uploads/scripts/existing.xlsx"
         self.asset.source_scripts_file = "existing.xlsx"
         self.asset.source_scripts_status = "U"
@@ -118,7 +122,7 @@ class ScriptParseTestCase(TestCase):
         # Verify that parse_script was called with the resolved existing file path
         mock_parse_script.assert_called_once()
         call_kwargs = mock_parse_script.call_args[1]
-        self.assertTrue(call_kwargs["file_path"].endswith("existing.xlsx"))
+        self.assertTrue(call_kwargs["file_path"].endswith(".xlsx"))
         self.assertEqual(call_kwargs["provider"], "gemini")
 
     def test_parse_raises_error_when_no_script_available(self):

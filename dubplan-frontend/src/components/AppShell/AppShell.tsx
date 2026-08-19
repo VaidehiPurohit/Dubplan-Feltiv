@@ -24,6 +24,7 @@ import {
   StarFilled,
   StarOutlined,
   ClockCircleOutlined,
+  IdcardOutlined,
 } from '@ant-design/icons';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
@@ -107,7 +108,7 @@ const AppShell = ({ children }: AppShellProps) => {
   const isAuthorized = useMemo(() => {
     if (authLoading) return true; // defer until session is resolved
     if (router.pathname.startsWith('/users')   && !canViewUsers)     return false;
-    if (router.pathname.startsWith('/actors')  && !canManageActors)  return false;
+    if (router.pathname.startsWith('/talent')  && !canManageActors)  return false;
     if (router.pathname.startsWith('/studios') && !canManageStudios) return false;
     if (router.pathname.includes('/casting')   && !canViewCasting)   return false;
     if (router.pathname.includes('/analytics') && !canViewAnalytics) return false;
@@ -123,7 +124,7 @@ const AppShell = ({ children }: AppShellProps) => {
   // ─── Sidebar navigation items — filtered by capabilities ─────────────────
   const activeNavItems = useMemo(() => [
     { key: '/', label: 'Titles', icon: <HomeOutlined /> },
-    ...(canManageActors  ? [{ key: '/actors',  label: 'Actors',  icon: <TeamOutlined /> }]  : []),
+    ...(canManageActors  ? [{ key: '/talent',  label: 'Talent',  icon: <IdcardOutlined /> }]  : []),
     ...(canManageStudios ? [{ key: '/studios', label: 'Studios', icon: <BankOutlined /> }] : []),
     ...(canViewUsers     ? [{ key: '/users',   label: 'Users',   icon: <TeamOutlined /> }]  : []),
   ], [canManageActors, canManageStudios, canViewUsers]);

@@ -16,7 +16,7 @@ from internal.models import JobFlowHeader
 from .services import advance_stage, process_parse_result
 from dubbing.services.parser_client import parse_script
 from dubbing.services.cost import job_cost_summary
-from dubbing.services.uploads import save_upload, save_pasted_text, resolve_local_path
+from dubbing.services.uploads import save_upload, save_pasted_text, local_file_context
 from dubbing.services.transcription import start_transcription_job
 from dubbing.serializers import CharacterSerializer
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -198,11 +198,12 @@ class JobAssetViewSet(viewsets.ModelViewSet):
 
         advance_stage(asset, "C001", status="initiated", remarks="AI parse triggered")
         try:
-            result = parse_script(
-                file_path=resolve_local_path(asset.source_scripts_asset_id),
-                job_asset_id=str(asset.id),
-                provider=provider,
-            )
+            with local_file_context(asset.source_scripts_asset_id) as local_path:
+                result = parse_script(
+                    file_path=local_path,
+                    job_asset_id=str(asset.id),
+                    provider=provider,
+                )
         except Exception as exc:
             asset.delivery_scripts_status = "E"
             asset.error_log = {"stage": "C001", "message": str(exc)}

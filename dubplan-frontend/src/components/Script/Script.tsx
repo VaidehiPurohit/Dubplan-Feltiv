@@ -202,6 +202,7 @@ const Script = () => {
   const [provider, setProvider] = useState<AiProvider>('gemini');
   const [pastedText, setPastedText] = useState('');
   const [polling, setPolling] = useState(false);
+  const [scriptType, setScriptType] = useState<'source' | 'dub'>('source');
 
   // Queries
   const {
@@ -214,6 +215,12 @@ const Script = () => {
     () => apiInstance.get(`core/job_asset/${assetId}/`),
     { enabled: !!assetId }
   );
+
+  useEffect(() => {
+    if (asset && asset.script_type) {
+      setScriptType(asset.script_type);
+    }
+  }, [asset]);
 
   const invalidateAsset = () => {
     queryClient.invalidateQueries(['script-asset', assetId]);
@@ -258,7 +265,11 @@ const Script = () => {
 
   // Mutations: parse
   const parseMutation = useMutation<ParseResponse>(
-    () => {
+    async () => {
+      // Step 1: Save script type to DB
+      await apiInstance.patch(`core/job_asset/${assetId}/`, { script_type: scriptType });
+
+      // Step 2: Trigger parsing
       const payload = {
         ai_provider: provider,
         ...(activeTab === 'paste' ? { pasted_text: pastedText } : {}),
@@ -385,7 +396,30 @@ const Script = () => {
           )}
 
           {!isAssetLoading && !isAssetError && asset && (
-            <Row gutter={[16, 16]}>
+            <div className="space-y-4">
+              {/* PAGE-LEVEL SCRIPT TYPE CONTROL */}
+              <div className="bg-white p-4 rounded-lg border border-gray-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Script Type</span>
+                  <Paragraph type="secondary" className="text-xs !mb-0 max-w-xl">
+                    Controls parsing logic and review behavior. Choose <strong>Source Script</strong> if you have original speaker dialogue, or <strong>Dub Script</strong> if you are uploading translated lines directly.
+                  </Paragraph>
+                </div>
+                <div className="w-full sm:w-auto min-w-[280px]">
+                  <Segmented
+                    value={scriptType}
+                    onChange={(value) => setScriptType(value as 'source' | 'dub')}
+                    options={[
+                      { label: 'Source Script', value: 'source' },
+                      { label: 'Dub Script', value: 'dub' },
+                    ]}
+                    disabled={!canManageProjects || parseMutation.isLoading || polling}
+                    block
+                  />
+                </div>
+              </div>
+
+              <Row gutter={[16, 16]}>
               {/* LEFT COLUMN: SETUP & ACTION CONTROL PANEL */}
               <Col xs={24} lg={8} className="space-y-4">
                 {/* 1. STATUS CARD */}
@@ -469,6 +503,7 @@ const Script = () => {
                       <Paragraph type="secondary" className="text-xs !mb-0 leading-relaxed">
                         Process script text, reference media, or pastes to automatically map speakers, continuity reuses, and character profiles.
                       </Paragraph>
+
                       <Button
                         type="primary"
                         block
@@ -476,7 +511,10 @@ const Script = () => {
                         disabled={polling || (activeTab === 'paste' && !pastedText.trim() && asset.source_scripts_status !== 'U')}
                         onClick={() => parseMutation.mutate()}
                       >
-                        {canReparse ? 'Re-parse Source' : 'Parse Source'}
+                        {scriptType === 'dub' 
+                          ? (canReparse ? 'Re-parse Dub Script' : 'Parse Dub Script')
+                          : (canReparse ? 'Re-parse Source' : 'Parse Source')
+                        }
                       </Button>
 
                       {parseMutation.isError && (
@@ -726,6 +764,7 @@ const Script = () => {
                 )}
               </Col>
             </Row>
+            </div>
           )}
         </>
       )}
