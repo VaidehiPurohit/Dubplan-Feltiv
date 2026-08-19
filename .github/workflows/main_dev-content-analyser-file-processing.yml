@@ -48,9 +48,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: python-app
-          path: |
-            release.zip
-            !venv/
+          path: python_parser/release.zip
 
   deploy:
     runs-on: ubuntu-latest
@@ -73,5 +71,5 @@ jobs:
         with:
           app-name: 'dev-content-analyser-file-processing'
           slot-name: 'Production'
-          AZURE_FUNCTIONAPP_PACKAGE_PATH: './python_parser'
+          package: .
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_AA08EB8B8F7A48B3BA6954E27CC75F62 }}
