@@ -39,8 +39,8 @@ jobs:
         with:
           name: python-app
           path: |
-            .
-            !antenv/
+            dubplan-backend
+            !dubplan-backend/antenv/
 
       # 🚫 Opting Out of Oryx Build
       # If you prefer to disable the Oryx build process during deployment, follow these steps:
