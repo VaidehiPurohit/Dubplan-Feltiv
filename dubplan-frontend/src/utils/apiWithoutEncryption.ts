@@ -13,7 +13,9 @@ import axios from 'axios';
 
 const token = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
 
-const baseURL = process.env.SERVER_URL || 'http://localhost:8000/api/v1/';
+const baseURL =
+  process.env.NEXT_PUBLIC_SERVER_URL ||
+  'http://localhost:8000/api/v1/';
 
 const apiInstanceNoEncryption = axios.create({
   baseURL,

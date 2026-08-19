@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 
 const env = {
-  SERVER_URL: process.env.SERVER_URL,
+  NEXT_PUBLIC_SERVER_URL: process.env.NEXT_PUBLIC_SERVER_URL,
   API_VERSION: process.env.API_VERSION,
 };
 
