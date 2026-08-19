@@ -1,143 +1,16 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
-import os
-import time
+from typing import Optional
 
-from extractors import extract_text_from_file
-from chunking import chunk_text
-from ai_parser import parse_all_chunks
-from merger import merge_results
-from validator import ValidationReport
-from models import UnifiedScript, DebugInfo
+from parser_service import parse_script
 
 router = APIRouter()
-from typing import Optional
 
 class ParseRequest(BaseModel):
     path: str
     projectId: Optional[int] = None
     provider: Optional[str] = None
 
-@router.post("/parse", response_model=UnifiedScript)
-async def parse_script(request: ParseRequest):
-    file_path = request.path
-    if not os.path.isabs(file_path):
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        file_path = os.path.join(base_dir, file_path)
-        
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail=f"File not found: {file_path}")
-        
-    try:
-        total_start = time.time()
-        
-        # Step 1: Extract Text
-        ext_start = time.time()
-        text = extract_text_from_file(file_path)
-        ext_time = time.time() - ext_start
-        
-        # Step 2 & 3: Normalize & Chunk
-        chunks = chunk_text(text)
-        
-        # Step 4: AI Parsing
-        ai_start = time.time()
-        parsed_chunks = await parse_all_chunks(chunks, provider=request.provider)
-        ai_time = time.time() - ai_start
-        
-        # Step 5: Merge
-        merge_start = time.time()
-        unified_script, removed_duplicates, removed_invalid = merge_results(parsed_chunks)
-        merge_time = time.time() - merge_start
-        
-        # Step 6: Validator
-        val_report = ValidationReport(unified_script).run()
-
-        # Calculate invalid dialogues removed
-        # (Assuming the logic for filtering is in merger.py, we might want to capture these counts there)
-        # For now, let's print the requested summary
-        print(f"\n========== CLEANUP ==========")
-        # Note: You may want to capture counts from merger.py
-        # For simplicity, here are placeholders; replace with captured state if preferred
-        print(f"Duplicate Dialogues Removed : {removed_duplicates}")
-        print(f"Invalid Dialogues Removed   : {removed_invalid}")
-        print(f"Characters Normalized       : {len(unified_script.characters)}")
-        print(f"=============================")
-
-        print(f"\n========== VALIDATION ==========")
-        print(f"Characters: {val_report['total_characters']} | Dialogues: {val_report['total_dialogues']}")
-
-        # Display actual items
-        if val_report['placeholder_names']:
-            print(f"Placeholder Characters (first 10):")
-            for name in val_report['placeholder_names'][:10]:
-                print(f" - {name}")
-
-        if val_report['possible_aliases']:
-            print(f"Duplicate/Alias Candidates (first 10):")
-            for p in val_report['possible_aliases'][:10]:
-                print(f" - {p[0]} / {p[1]}")
-
-        if val_report['unknown_speakers']:
-            print(f"Unknown Speakers (first 10):")
-            for s in val_report['unknown_speakers'][:10]:
-                print(f" - {s}")
-
-        if val_report['duplicate_dialogues']:
-            print(f"Duplicate Dialogues (first 10):")
-            # Logic: Grouping duplicates and showing Speaker/Text
-            # We need to map back to unified_script dialogues
-            diag_map = {d.id: d for d in unified_script.dialogues}
-            for d_id, original_id in val_report['duplicate_dialogues'][:10]:
-                d = diag_map.get(d_id)
-                if d:
-                    print(f"Speaker: {d.character_name}")
-                    print(f"Text: \"{d.text[:50]}{'...' if len(d.text)>50 else ''}\"")
-        if val_report['orphan_dialogues']:
-            print(f"Orphan Dialogues (first 10):")
-            for o in val_report['orphan_dialogues'][:10]:
-                print(f" - ID: {o}")
-        print(f"Confidence: {val_report.get('parser_confidence_score', 'N/A')}")
-        print(f"================================")
-
-        total_time = time.time() - total_start
-        
-        # Debug Output
-        print(f"\nFILE:")
-        print(f"{os.path.basename(file_path)}")
-        print(f"\nTOTAL CHARS:")
-        print(f"{len(text)}")
-        
-        # Approximate scenes based on our merged output
-        print(f"\nSCENES DETECTED:")
-        print(f"{len(unified_script.scenes)}")
-        
-        print(f"\nCHUNKS CREATED:")
-        print(f"{len(chunks)}")
-        
-        print(f"\nCHUNK DETAILS:")
-        for i, chunk in enumerate(chunks):
-            # A rough guess of scene presence for debug text
-            scene_name = f"scene{i+1}"
-            print(f"Chunk {i+1}: {scene_name} chars={len(chunk)}")
-            
-        print(f"\nMERGED:")
-        print(f"Characters: {len(unified_script.characters)}")
-        print(f"Dialogues: {len(unified_script.dialogues)}")
-        print(f"Scenes: {len(unified_script.scenes)}")
-        print(f"Casting: {len(unified_script.casting)}")
-        print(f"")
-        
-        unified_script.debug_info = DebugInfo(
-            extraction_time_sec=ext_time,
-            chunk_count=len(chunks),
-            ai_parse_time_sec=ai_time,
-            merge_time_sec=merge_time,
-            total_duration_sec=total_time,
-            validation_report=val_report
-        )
-        
-        return unified_script
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
+@router.post("/parse")
+async def parse(request: ParseRequest):
+    return await parse_script(request)
