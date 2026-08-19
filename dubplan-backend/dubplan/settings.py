@@ -190,14 +190,20 @@ CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    "https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net",
 ]
 CSRF_TRUSTED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
+    "https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net",
 ]
 
+
+CSRF_COOKIE_SECURE = True
+SESSION_COOKIE_SECURE = True
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # HTTP base URL of the existing python_parser FastAPI microservice (untouched,
 # reused as-is per the plan).
 PYTHON_PARSER_URL = env("PYTHON_PARSER_URL", default="http://localhost:8001")
