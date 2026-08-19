@@ -21,7 +21,7 @@ if env_file.exists():
 
 SECRET_KEY = env("SECRET_KEY", default="django-insecure-dubplan-dev-key-change-in-prod")
 
-DEBUG = env.bool("DEBUG", default=True)
+DEBUG = env.bool("DEBUG", default=False)
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["*"])
 
