@@ -1,3 +1,6 @@
+import tempfile
+import requests
+from urllib.parse import urlparse
 from extractors import extract_text_from_file
 from chunking import chunk_text
 from ai_parser import parse_all_chunks
@@ -9,10 +12,25 @@ import time
 from fastapi import HTTPException
 async def parse_script(request):
     file_path = request.path
-    if not os.path.isabs(file_path):
+
+    # Blob/HTTP URL
+    if file_path.startswith("http://") or file_path.startswith("https://"):
+        response = requests.get(file_path)
+        response.raise_for_status()
+
+        suffix = os.path.splitext(urlparse(file_path).path)[1]
+
+        temp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+        temp.write(response.content)
+        temp.close()
+
+        file_path = temp.name
+
+    # Local file
+    elif not os.path.isabs(file_path):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         file_path = os.path.join(base_dir, file_path)
-        
+
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail=f"File not found: {file_path}")
         
