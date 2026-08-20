@@ -2,6 +2,7 @@
 
 const env = {
   NEXT_PUBLIC_SERVER_URL: process.env.NEXT_PUBLIC_SERVER_URL,
+  NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
   API_VERSION: process.env.API_VERSION,
 };
 

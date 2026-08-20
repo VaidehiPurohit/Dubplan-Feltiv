@@ -50,7 +50,7 @@ const { Option } = Select;
 const getBackendHost = () => {
   if (typeof window === 'undefined') return 'http://localhost:8000';
   // Try using next config or environment, default to standard development backend
-  const url = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+  const url = process.env.NEXT_PUBLIC_SERVER_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
   try {
     const parsed = new URL(url);
     return `${parsed.protocol}//${parsed.host}`;
