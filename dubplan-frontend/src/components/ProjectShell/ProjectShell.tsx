@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import { ReactNode, useMemo } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@contexts/AuthContext';
+import { useJobContext } from '@hooks/useJobContext';
 
 // Next 13 Pages Router has no nested-layout primitive (App Router only), so
 // every one of the 8 project sub-pages explicitly imports and wraps itself
@@ -39,6 +40,7 @@ interface ProjectShellProps {
 const ProjectShell = ({ projectId, activeTab, children }: ProjectShellProps) => {
   const router = useRouter();
   const { canViewCasting, canViewAnalytics } = useAuth();
+  const { jobEpisodeMap } = useJobContext(projectId);
 
   const allowedTabs = useMemo(() => {
     return TAB_ITEMS.filter((tab) => {
@@ -54,6 +56,8 @@ const ProjectShell = ({ projectId, activeTab, children }: ProjectShellProps) => 
     router.push(`/project/${projectId}${tab.path}`);
   };
 
+  const isMovie = jobEpisodeMap?.series_type === 'movie';
+
   return (
     <div>
       {/* antd is pinned to 5.2.2 (matching FeltivFront) here, which predates
@@ -64,7 +68,25 @@ const ProjectShell = ({ projectId, activeTab, children }: ProjectShellProps) => 
         <Breadcrumb.Item>
           <Link href="/">Titles</Link>
         </Breadcrumb.Item>
-        <Breadcrumb.Item>Project {projectId}</Breadcrumb.Item>
+        {jobEpisodeMap ? (
+          <>
+            <Breadcrumb.Item>
+              <Link href={`/series/${jobEpisodeMap.series_id}`}>{jobEpisodeMap.series_name}</Link>
+            </Breadcrumb.Item>
+            {!isMovie && (
+              <Breadcrumb.Item>
+                Episode {jobEpisodeMap.episode_number} ({jobEpisodeMap.language_name})
+              </Breadcrumb.Item>
+            )}
+            {isMovie && (
+              <Breadcrumb.Item>
+                {jobEpisodeMap.language_name} Dub
+              </Breadcrumb.Item>
+            )}
+          </>
+        ) : (
+          <Breadcrumb.Item>Project {projectId}</Breadcrumb.Item>
+        )}
       </Breadcrumb>
 
       <Tabs

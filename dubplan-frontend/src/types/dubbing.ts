@@ -51,6 +51,7 @@ export interface JobEpisodeMap {
   episode_title?: string;
   series_name?: string;
   series_id?: string;
+  series_type?: 'series' | 'movie' | 'collection';
   language_name?: string;
   language_code?: string;
 }

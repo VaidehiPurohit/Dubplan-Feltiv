@@ -100,6 +100,7 @@ class JobEpisodeMapSerializer(_AutoSerializer):
     episode_title = serializers.CharField(source="episode.title", read_only=True)
     series_name = serializers.CharField(source="episode.series.name", read_only=True)
     series_id = serializers.CharField(source="episode.series.id", read_only=True)
+    series_type = serializers.CharField(source="episode.series.type", read_only=True)
     language_name = serializers.CharField(source="dub_language.language.language", read_only=True)
     language_code = serializers.CharField(source="dub_language.language.lang_code", read_only=True)
     source_language_name = serializers.CharField(source="episode.series.source_language.language", read_only=True, allow_null=True)

@@ -302,7 +302,7 @@ const ProjectDashboard = () => {
               </h2>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-gray-500">
                 <span className="font-semibold text-gray-700 text-sm">
-                  Episode {jobEpisodeMap?.episode_number ?? '—'} • {jobEpisodeMap?.language_name ?? '—'}
+                  {jobEpisodeMap?.series_type === 'movie' ? '' : `Episode ${jobEpisodeMap?.episode_number ?? '—'} • `}{jobEpisodeMap?.language_name ?? '—'}
                 </span>
                 <span className="text-gray-300">|</span>
                 <span>Code: <code className="bg-gray-50 px-1 py-0.5 rounded text-xs text-gray-600">{job?.code}</code></span>

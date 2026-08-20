@@ -302,10 +302,13 @@ export default function SeriesDetailPage() {
   }, [episodes, episodeSortKey]);
 
   const getProject = (episodeId: string | null, dubLangId: string) => {
-    return seriesJobEpisodeMaps.find((p: JobEpisodeMap) => 
-      (episodeId ? p.episode === episodeId : !p.episode) && 
-      p.dub_language === dubLangId
-    );
+    return seriesJobEpisodeMaps.find((p: JobEpisodeMap) => {
+      if (seriesData?.type === 'movie') {
+        return p.dub_language === dubLangId;
+      }
+      return (episodeId ? p.episode === episodeId : !p.episode) && 
+        p.dub_language === dubLangId;
+    });
   };
 
   // Mutations
@@ -412,7 +415,15 @@ export default function SeriesDetailPage() {
         status: 1
       }).catch(() => {});
 
-      if (values.episodeIds && values.episodeIds.length > 0) {
+      if (seriesData?.type === 'movie') {
+        setDubLangCreationProgress({ current: 1, total: 1 });
+        await apiInstance.post('core/dubbing_project/', {
+          series_id: seriesId,
+          episode_number: 1,
+          episode_title: seriesData.name,
+          target_language_id: values.language,
+        });
+      } else if (values.episodeIds && values.episodeIds.length > 0) {
         const selectedEps = episodes.filter(ep => values.episodeIds.includes(ep.id));
         const total = selectedEps.length;
         for (let i = 0; i < total; i++) {
