@@ -6,7 +6,12 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.decorators import action
 from django.contrib.auth import login, logout
 from django.utils.crypto import get_random_string
+from rest_framework.authentication import SessionAuthentication
 from django.middleware.csrf import get_token
+
+class CSRFExemptSessionAuthentication(SessionAuthentication):
+    def enforce_csrf(self, request):
+        return  # Bypass CSRF check on logout to ensure sessions can always be terminated safely.
 
 from .models import EntityMaster, User, UserRoleMap
 from internal.models import RoleType
@@ -70,6 +75,7 @@ class LoginView(APIView):
 class LogoutView(APIView):
     """Session logout — clears the Django session."""
 
+    authentication_classes = [CSRFExemptSessionAuthentication]
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):

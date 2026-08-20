@@ -57,6 +57,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "dubplan.middleware.DebugAuthCSRFMiddleware",
 ]
 
 ROOT_URLCONF = "dubplan.urls"

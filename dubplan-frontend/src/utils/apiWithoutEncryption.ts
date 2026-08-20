@@ -14,13 +14,13 @@ const baseURL =
 
 function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
-
-  const prefix = `${encodeURIComponent(name)}=`;
-  const cookie = document.cookie
-    .split('; ')
-    .find((value) => value.startsWith(prefix));
-
-  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null;
+  const value = `; ${document.cookie}`;
+  const parts = value.split(`; ${name}=`);
+  if (parts.length === 2) {
+    const rawVal = parts.pop()?.split(';').shift();
+    return rawVal ? decodeURIComponent(rawVal) : null;
+  }
+  return null;
 }
 
 const apiInstanceNoEncryption = axios.create({
