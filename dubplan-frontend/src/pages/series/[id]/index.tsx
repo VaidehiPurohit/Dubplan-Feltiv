@@ -470,6 +470,32 @@ export default function SeriesDetailPage() {
     }
   );
 
+  const createMovieProject = useMutation(
+    async (langId: string) => {
+      const res = await apiInstance.post('core/dubbing_project/', {
+        series_id: seriesId,
+        episode_number: 1,
+        episode_title: seriesData?.name,
+        target_language_id: langId,
+      });
+      return res;
+    },
+    {
+      onSuccess: (data: any) => {
+        queryClient.invalidateQueries(['job-episode-maps']);
+        const newProjId = data?.job_episode_map?.id;
+        if (newProjId) {
+          router.push(`/project/${newProjId}`);
+        } else {
+          message.error('Failed to resolve new project ID.');
+        }
+      },
+      onError: (err: any) => {
+        message.error(`Failed to create Movie project: ${err.message || 'Unknown error'}`);
+      }
+    }
+  );
+
   // 4 & 5. DELETE EPISODE CONFIRMATION MODAL WITH DETAILED SUMMARY
   const confirmDeleteEpisode = (ep: Episode) => {
     Modal.confirm({
@@ -747,12 +773,28 @@ export default function SeriesDetailPage() {
                 {filteredDubLanguages.map(dl => {
                   const proj = getProject(null, dl.id);
                   return (
-                    <Card key={dl.id} size="small" className={`hover:border-blue-300 transition-colors ${proj ? 'cursor-pointer' : 'opacity-60'}`} onClick={() => proj && router.push(`/project/${proj.id}`)}>
+                    <Card 
+                      key={dl.id} 
+                      size="small" 
+                      className="hover:border-blue-300 transition-colors cursor-pointer" 
+                      onClick={() => {
+                        if (proj) {
+                          router.push(`/project/${proj.id}`);
+                        } else {
+                          createMovieProject.mutate(dl.language);
+                        }
+                      }}
+                    >
                       <div className="flex justify-between items-center">
                         <Space>
                           <Text strong>{dl.language_name} Dub</Text>
+                          {!proj && <Tag color="orange" style={{ fontSize: '10px' }}>Setup Needed</Tag>}
                         </Space>
-                        {proj && <ArrowRightOutlined className="text-gray-400" />}
+                        {createMovieProject.isLoading ? (
+                          <Skeleton.Button active size="small" shape="round" />
+                        ) : (
+                          <ArrowRightOutlined className="text-gray-400" />
+                        )}
                       </div>
                     </Card>
                   );
