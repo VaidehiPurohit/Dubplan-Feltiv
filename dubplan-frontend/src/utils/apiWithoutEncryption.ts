@@ -27,8 +27,8 @@ function getCookie(name: string): string | null {
 
 export async function fetchCSRFToken(): Promise<string | null> {
   try {
-    const response = await apiInstanceNoEncryption.get<any>('account/csrf/');
-    const token = response?.csrfToken;
+    const { data } = await apiInstanceNoEncryption.get<any>("account/csrf/");
+    const token = data?.csrfToken;
     if (token) {
       memoryCsrfToken = token;
     }
