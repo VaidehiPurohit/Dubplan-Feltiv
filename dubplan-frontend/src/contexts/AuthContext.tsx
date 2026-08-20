@@ -21,7 +21,6 @@ import React, {
   useEffect,
   useCallback,
   useMemo,
-  useRef,
   ReactNode,
 } from 'react';
 import apiInstance from '@utils/api';
@@ -160,15 +159,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Keep a ref to the CSRF token so we can set the axios header without
-  // causing extra renders.
-  const csrfRef = useRef<string | null>(null);
-
   const applyProfile = useCallback((profile: UserProfile) => {
-    if (profile.csrf_token && profile.csrf_token !== csrfRef.current) {
-      csrfRef.current = profile.csrf_token;
-      apiInstance.defaults.headers.common['X-CSRFToken'] = profile.csrf_token;
-    }
     setUser(profile);
   }, []);
 
@@ -218,8 +209,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // Swallow — we log out client-side regardless.
     } finally {
       queryClient.clear();
-      csrfRef.current = null;
-      delete apiInstance.defaults.headers.common['X-CSRFToken'];
       setUser(null);
       setIsLoading(false);
       message.success('Signed out successfully.');

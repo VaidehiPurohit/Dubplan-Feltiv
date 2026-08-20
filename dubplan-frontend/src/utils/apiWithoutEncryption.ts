@@ -1,35 +1,48 @@
 import axios from 'axios';
 
 // Mirrors FeltivFront's src/utils/apiWithoutEncryption.ts shape (plain axios
-// instance, env-driven baseURL, Authorization header, response interceptor
-// that unwraps `response.data`). DubPlan has no login flow yet (see the
-// plan doc's "Auth seam" subsection), so `token` below reads from a
-// localStorage key nothing currently sets — it resolves to an empty string,
-// and the Authorization header is simply omitted until real auth lands.
+// DubPlan authenticates with Django sessions. The browser owns the session and
+// CSRF cookies; no JWT or Bearer token is issued by this backend.
 //
 // Every call site should import from this module (or from `@utils/api`,
 // which re-exports it) rather than calling `fetch`/`axios` directly, so
 // repointing the base URL at merge time stays a one-file change.
 
-const token = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
-
 const baseURL =
   process.env.NEXT_PUBLIC_SERVER_URL ??
   'https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net/api/v1/';
+
+function getCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+
+  const prefix = `${encodeURIComponent(name)}=`;
+  const cookie = document.cookie
+    .split('; ')
+    .find((value) => value.startsWith(prefix));
+
+  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null;
+}
 
 const apiInstanceNoEncryption = axios.create({
   baseURL,
   timeout: 3600000,
   withCredentials: true,
-  headers: {
-    Authorization: token ? `Bearer ${token}` : '',
-  },
 });
 
-// Request interceptor — no-op today, mirrors FeltivFront's seam for future
-// per-request auth/header injection.
 apiInstanceNoEncryption.interceptors.request.use(
-  (config) => config,
+  (config) => {
+    config.withCredentials = true;
+    const csrfToken = getCookie('csrftoken');
+
+    if (csrfToken) {
+      config.headers = config.headers ?? {};
+      if (!config.headers['X-CSRFToken']) {
+        config.headers['X-CSRFToken'] = csrfToken;
+      }
+    }
+
+    return config;
+  },
   (error) => Promise.reject(error)
 );
 
