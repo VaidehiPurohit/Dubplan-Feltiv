@@ -1,4 +1,4 @@
-import apiInstanceNoEncryption from './apiWithoutEncryption';
+import apiInstanceNoEncryption, { fetchCSRFToken, clearCsrfToken } from './apiWithoutEncryption';
 
 // FeltivFront keeps two axios instances: `apiWithoutEncryption.ts` (plain)
 // and `api.ts` (the same instance shape, but with request/response
@@ -24,4 +24,8 @@ import apiInstanceNoEncryption from './apiWithoutEncryption';
 //     to origin handling FeltivFront's interceptor does today.
 const apiInstance = apiInstanceNoEncryption;
 
-export default apiInstance;
+export {
+  default,
+  fetchCSRFToken,
+  clearCsrfToken,
+} from "./apiWithoutEncryption";
