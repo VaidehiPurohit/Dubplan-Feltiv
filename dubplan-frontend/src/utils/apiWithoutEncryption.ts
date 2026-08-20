@@ -29,22 +29,23 @@ const apiInstanceNoEncryption = axios.create({
   withCredentials: true,
 });
 
-apiInstanceNoEncryption.interceptors.request.use(
-  (config) => {
-    config.withCredentials = true;
-    const csrfToken = getCookie('csrftoken');
+apiInstanceNoEncryption.interceptors.request.use((config) => {
+  console.log("document.cookie:", document.cookie);
 
-    if (csrfToken) {
-      config.headers = config.headers ?? {};
-      if (!config.headers['X-CSRFToken']) {
-        config.headers['X-CSRFToken'] = csrfToken;
-      }
-    }
+  const csrfToken = getCookie("csrftoken");
+  console.log("csrfToken =", csrfToken);
 
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+  config.withCredentials = true;
+
+  if (csrfToken) {
+    config.headers = config.headers ?? {};
+    config.headers["X-CSRFToken"] = csrfToken;
+  }
+
+  console.log("Headers being sent:", config.headers);
+
+  return config;
+});
 
 // Response interceptor — unwraps `response.data` so call sites can do
 // `const series = await apiInstanceNoEncryption.get('dubbing/series/')`
