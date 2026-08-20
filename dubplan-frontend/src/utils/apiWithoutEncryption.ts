@@ -20,7 +20,7 @@ const baseURL =
 const apiInstanceNoEncryption = axios.create({
   baseURL,
   timeout: 3600000,
-  withCredentials: false,
+  withCredentials: true,
   headers: {
     Authorization: token ? `Bearer ${token}` : '',
   },
