@@ -23,7 +23,7 @@ import React, {
   useMemo,
   ReactNode,
 } from 'react';
-import apiInstance from '@utils/api';
+import apiInstance, { fetchCSRFToken, clearCsrfToken } from '@utils/api';
 import { message } from 'antd';
 import { useQueryClient } from 'react-query';
 
@@ -169,6 +169,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const checkSession = async () => {
       try {
+        await fetchCSRFToken();
         const profile = await apiInstance.get<any, UserProfile>('account/me/');
         if (!cancelled) applyProfile(profile);
       } catch {
@@ -208,6 +209,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } catch {
       // Swallow — we log out client-side regardless.
     } finally {
+      clearCsrfToken();
       queryClient.clear();
       setUser(null);
       setIsLoading(false);

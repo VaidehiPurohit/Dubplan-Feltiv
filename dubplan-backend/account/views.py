@@ -8,6 +8,19 @@ from django.contrib.auth import login, logout
 from django.utils.crypto import get_random_string
 from rest_framework.authentication import SessionAuthentication
 from django.middleware.csrf import get_token
+from django.conf import settings
+
+def _set_csrf_cookie(response, request, token):
+    response.set_cookie(
+        settings.CSRF_COOKIE_NAME,
+        token,
+        max_age=settings.CSRF_COOKIE_AGE,
+        domain=settings.CSRF_COOKIE_DOMAIN,
+        path=settings.CSRF_COOKIE_PATH,
+        secure=settings.CSRF_COOKIE_SECURE,
+        httponly=settings.CSRF_COOKIE_HTTPONLY,
+        samesite=settings.CSRF_COOKIE_SAMESITE,
+    )
 
 class CSRFExemptSessionAuthentication(SessionAuthentication):
     def enforce_csrf(self, request):
@@ -68,8 +81,11 @@ class LoginView(APIView):
         login(request, user)
         serializer = UserProfileSerializer(user, context={"request": request})
         data = serializer.data
-        data["csrf_token"] = get_token(request)
-        return Response(data)
+        token = get_token(request)
+        data["csrf_token"] = token
+        response = Response(data)
+        _set_csrf_cookie(response, request, token)
+        return response
 
 
 class LogoutView(APIView):
@@ -109,8 +125,25 @@ class MeView(APIView):
 
         serializer = UserProfileSerializer(user, context={"request": request})
         data = serializer.data
-        data["csrf_token"] = get_token(request)
-        return Response(data)
+        token = get_token(request)
+        data["csrf_token"] = token
+        response = Response(data)
+        _set_csrf_cookie(response, request, token)
+        return response
+
+
+class CSRFTokenView(APIView):
+    """
+    Generate and expose a CSRF token to the frontend.
+    This endpoint is public (AllowAny) so the frontend can call it before login.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        token = get_token(request)
+        response = Response({"csrfToken": token})
+        _set_csrf_cookie(response, request, token)
+        return response
 
 
 class StandardResultsSetPagination(PageNumberPagination):

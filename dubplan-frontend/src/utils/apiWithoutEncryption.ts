@@ -12,6 +12,8 @@ const baseURL =
   process.env.NEXT_PUBLIC_SERVER_URL ??
   'https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net/api/v1/';
 
+let memoryCsrfToken: string | null = null;
+
 function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const value = `; ${document.cookie}`;
@@ -23,6 +25,24 @@ function getCookie(name: string): string | null {
   return null;
 }
 
+export async function fetchCSRFToken(): Promise<string | null> {
+  try {
+    const response = await apiInstanceNoEncryption.get<any>('account/csrf/');
+    const token = response?.csrfToken;
+    if (token) {
+      memoryCsrfToken = token;
+    }
+    return token;
+  } catch (error) {
+    console.error('Failed to fetch CSRF token:', error);
+    return null;
+  }
+}
+
+export function clearCsrfToken() {
+  memoryCsrfToken = null;
+}
+
 const apiInstanceNoEncryption = axios.create({
   baseURL,
   timeout: 3600000,
@@ -30,19 +50,18 @@ const apiInstanceNoEncryption = axios.create({
 });
 
 apiInstanceNoEncryption.interceptors.request.use((config) => {
-  console.log("document.cookie:", document.cookie);
-
-  const csrfToken = getCookie("csrftoken");
-  console.log("csrfToken =", csrfToken);
-
   config.withCredentials = true;
 
-  if (csrfToken) {
-    config.headers = config.headers ?? {};
-    config.headers["X-CSRFToken"] = csrfToken;
-  }
+  const method = config.method?.toUpperCase();
+  const isSafeMethod = method && ['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method);
 
-  console.log("Headers being sent:", config.headers);
+  if (!isSafeMethod) {
+    const csrfToken = memoryCsrfToken || getCookie('csrftoken');
+    if (csrfToken) {
+      config.headers = config.headers ?? {};
+      config.headers['X-CSRFToken'] = csrfToken;
+    }
+  }
 
   return config;
 });
@@ -51,7 +70,16 @@ apiInstanceNoEncryption.interceptors.request.use((config) => {
 // `const series = await apiInstanceNoEncryption.get('dubbing/series/')`
 // directly, matching FeltivFront's convention.
 apiInstanceNoEncryption.interceptors.response.use(
-  (response) => response?.data,
+  (response) => {
+    const data = response?.data;
+    if (data && typeof data === 'object') {
+      const token = data.csrf_token || data.csrfToken;
+      if (token && typeof token === 'string') {
+        memoryCsrfToken = token;
+      }
+    }
+    return data;
+  },
   (error) => {
     if (error.code === 'ECONNABORTED') {
       return Promise.reject(error);
