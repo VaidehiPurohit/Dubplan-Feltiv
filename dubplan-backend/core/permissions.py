@@ -1,5 +1,6 @@
 from rest_framework import permissions
 from rest_framework.exceptions import PermissionDenied
+from account.permissions import _get_role_code
 
 
 class HasProjectPermission(permissions.BasePermission):
@@ -20,11 +21,7 @@ class HasProjectPermission(permissions.BasePermission):
         if user.is_superuser:
             return True
 
-        # Fetch current user's role mapping
-        try:
-            role_code = user.role_map.role_type.code
-        except AttributeError:
-            role_code = None
+        role_code = _get_role_code(user)
 
         if not role_code:
             return False

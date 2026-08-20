@@ -205,7 +205,14 @@ CSRF_TRUSTED_ORIGINS = [
 
 CSRF_COOKIE_SECURE = True
 SESSION_COOKIE_SECURE = True
+
+SESSION_COOKIE_SAMESITE = "None"
+CSRF_COOKIE_SAMESITE = "None"
+
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # HTTP base URL of the existing python_parser FastAPI microservice (untouched,
 # reused as-is per the plan).
-PYTHON_PARSER_URL = env("PYTHON_PARSER_URL", default="http://localhost:8001")
+PYTHON_PARSER_URL = env(
+    "PYTHON_PARSER_URL",
+    default="https://dev-content-analyser-file-processing.azurewebsites.net/api",
+)

@@ -20,9 +20,10 @@ from rest_framework.permissions import BasePermission
 def _get_role_code(user) -> str | None:
     """Return the user's system-wide role code, or None if none is set."""
     try:
-        return user.role_map.role_type.code
+        code = user.role_map.role_type.code
     except AttributeError:
         return None
+    return code.strip().lower() if code else None
 
 
 def _is_global_admin(user) -> bool:

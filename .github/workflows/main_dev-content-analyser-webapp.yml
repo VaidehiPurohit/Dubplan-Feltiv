@@ -64,4 +64,8 @@ jobs:
         with:
           app-name: 'dev-content-analyser-webapp'
           slot-name: 'Production'
+          startup-command: 'gunicorn --bind=0.0.0.0 --timeout 600 dubplan.wsgi'
+          app-settings: |
+            -SCM_DO_BUILD_DURING_DEPLOYMENT true
+            -PYTHON_PARSER_URL https://dev-content-analyser-file-processing.azurewebsites.net/api
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_467C83718AAA46018A56AB3D775C87DC }}

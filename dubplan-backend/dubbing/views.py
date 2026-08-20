@@ -21,6 +21,7 @@ from .services.casting import (
 from .services.scheduling import check_conflicts, schedule_session, available_slots
 from .services.continuity import find_duplicate_candidates, merge_master_characters
 from core.permissions import HasProjectPermission
+from account.permissions import _get_role_code
 
 
 class SecuredModelViewSet(viewsets.ModelViewSet):
@@ -43,10 +44,7 @@ class SecuredModelViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(entity=user.entity)
 
         # Role scoping
-        try:
-            role_code = user.role_map.role_type.code
-        except AttributeError:
-            role_code = None
+        role_code = _get_role_code(user)
 
         if role_code == "user":
             class_name = self.__class__.__name__
@@ -85,8 +83,10 @@ class SecuredModelViewSet(viewsets.ModelViewSet):
 
         return qs
 
-
+from rest_framework.permissions import AllowAny
 class SeriesViewSet(SecuredModelViewSet):
+    permission_classes = [AllowAny]
+
     from django.db.models import Count
     queryset = m.Series.objects.select_related("source_language").prefetch_related(
         "dub_languages__language"

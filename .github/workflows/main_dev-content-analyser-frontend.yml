@@ -30,3 +30,6 @@ jobs:
           api_location: ""
 
           output_location: ".next"
+        env:
+          NEXT_PUBLIC_SERVER_URL: https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net/api/v1/
+          NEXT_PUBLIC_API_URL: https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net/api/v1/
