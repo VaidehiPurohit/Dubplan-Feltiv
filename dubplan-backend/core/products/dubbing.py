@@ -132,7 +132,7 @@ class DubbingProjectView(viewsets.ViewSet):
                 if not ProjectAssignment.objects.filter(user=user, project=job_episode_map.job.project).exists():
                     from rest_framework.exceptions import PermissionDenied
                     raise PermissionDenied("You are not assigned to this project.")
-            elif not user.entity or (user.entity.code != "FELTIV" and job_episode_map.job.project.entity != user.entity):
+            elif not user.entity or job_episode_map.job.project.entity != user.entity:
                 from rest_framework.exceptions import PermissionDenied
                 raise PermissionDenied("Tenant isolation mismatch.")
 
@@ -165,7 +165,7 @@ class DubbingProjectView(viewsets.ViewSet):
                 if not ProjectAssignment.objects.filter(user=user, project=job_episode_map.job.project).exists():
                     from rest_framework.exceptions import PermissionDenied
                     raise PermissionDenied("You are not assigned to this project.")
-            elif not user.entity or (user.entity.code != "FELTIV" and job_episode_map.job.project.entity != user.entity):
+            elif not user.entity or job_episode_map.job.project.entity != user.entity:
                 from rest_framework.exceptions import PermissionDenied
                 raise PermissionDenied("Tenant isolation mismatch.")
 

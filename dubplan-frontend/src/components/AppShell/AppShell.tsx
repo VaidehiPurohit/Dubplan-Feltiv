@@ -200,17 +200,18 @@ const AppShell = ({ children }: AppShellProps) => {
         theme="dark"
         className="bg-sidebar"
         style={{
-          overflow: 'auto',
           height: '100vh',
           position: 'fixed',
           left: 0,
           top: 0,
           bottom: 0,
           zIndex: 1000,
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
         {/* Brand */}
-        <div className="pt-6 pb-4 px-4 flex items-center gap-2">
+        <div className="pt-6 pb-4 px-4 flex items-center gap-2 flex-shrink-0">
           <div className="w-8 h-8 rounded-lg bg-[#F0C530] flex items-center justify-center text-slate-950 font-extrabold text-sm shadow-sm transition-transform hover:scale-105">
             DP
           </div>
@@ -219,7 +220,8 @@ const AppShell = ({ children }: AppShellProps) => {
           </span>
         </div>
 
-        <div className="space-y-6 pt-2 pb-24">
+        {/* Scrollable Content Container */}
+        <div className="flex-1 overflow-y-auto space-y-6 pt-2 pb-6 min-h-0">
           {/* Search */}
           <div className="px-4">
             <GlobalSearch />
@@ -309,17 +311,13 @@ const AppShell = ({ children }: AppShellProps) => {
         {/* User profile & logout */}
         {user && (
           <div style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
             padding: '16px',
             background: 'rgba(255,255,255,0.03)',
             borderTop: '1px solid rgba(255,255,255,0.08)',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
-          }}>
+          }} className="flex-shrink-0">
             <div className="flex flex-col min-w-0 leading-snug">
               <span className="truncate text-xs font-semibold text-gray-100">
                 {user.first_name || user.email} {user.last_name || ''}

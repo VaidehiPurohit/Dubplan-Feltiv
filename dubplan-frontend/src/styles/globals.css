@@ -244,3 +244,94 @@ h1, h2, h3, h4, h5, h6 {
 .sidebar-search-input .ant-input-clear-icon:hover {
   color: rgba(255, 255, 255, 0.7) !important;
 }
+
+/* ─── DARK THEME GLOBAL COMPATIBILITY OVERRIDES ────────────────────────── */
+
+html.dark,
+html.dark body {
+  background-color: #141414 !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark h1,
+html.dark h2,
+html.dark h3,
+html.dark h4,
+html.dark h5,
+html.dark h6 {
+  color: #ffffff !important;
+}
+
+html.dark .ant-card {
+  border-color: #2b2b2b !important;
+  background-color: #1f1f1f !important;
+}
+
+html.dark .ant-modal-content,
+html.dark .ant-modal-header {
+  background-color: #1f1f1f !important;
+  color: #ffffff !important;
+}
+
+html.dark .ant-modal-title {
+  color: #ffffff !important;
+}
+
+html.dark .ant-input,
+html.dark .ant-select-selector,
+html.dark .ant-input-number,
+html.dark .ant-picker {
+  border-color: #303030 !important;
+  background-color: #141414 !important;
+  color: #f3f4f6 !important;
+}
+
+html.dark .bg-white {
+  background-color: #1f1f1f !important;
+}
+
+html.dark .text-gray-900 {
+  color: #f3f4f6 !important;
+}
+
+html.dark .text-gray-800 {
+  color: #e5e7eb !important;
+}
+
+html.dark .text-gray-700 {
+  color: #d1d5db !important;
+}
+
+html.dark .text-gray-600 {
+  color: #9ca3af !important;
+}
+
+html.dark .text-gray-500 {
+  color: #9ca3af !important;
+}
+
+html.dark .border-gray-100 {
+  border-color: #2b2b2b !important;
+}
+
+html.dark .hover\:bg-gray-50:hover,
+html.dark .hover\:bg-gray-50\/50:hover {
+  background-color: #2a2a2a !important;
+}
+
+html.dark .ant-empty-description {
+  color: #9ca3af !important;
+}
+
+html.dark .ant-typography {
+  color: #e5e7eb !important;
+}
+
+html.dark .ant-breadcrumb {
+  color: #9ca3af !important;
+}
+
+html.dark .ant-breadcrumb a {
+  color: #9ca3af !important;
+}
+

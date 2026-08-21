@@ -42,7 +42,7 @@ function writeFavorites(storageKey: string, items: FavoriteItem[]) {
 // localStorage is read post-mount inside `useEffect`.
 export function useFavorites() {
   const { user } = useAuth();
-  const userSuffix = user ? `_${user.entity?.code?.toLowerCase() || user.email}` : "";
+  const userSuffix = user ? `_${user.entity_code?.toLowerCase() || user.email}` : "";
   const storageKey = `pinned_dubplan${userSuffix}`;
 
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);

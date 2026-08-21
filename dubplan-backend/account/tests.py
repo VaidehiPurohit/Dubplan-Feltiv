@@ -62,12 +62,12 @@ class AccountAuthenticationTests(TestCase):
             password="managerpassword123",
             first_name="Feltiv",
             last_name="Manager",
-            entity=self.client_entity,
+            entity=self.feltiv,
             status="active",
         )
         UserRoleMap.objects.create(
             user=self.manager_user,
-            entity=self.client_entity,
+            entity=self.feltiv,
             role_type=self.manager_role,
         )
 
@@ -77,12 +77,12 @@ class AccountAuthenticationTests(TestCase):
             password="userpassword123",
             first_name="Standard",
             last_name="User",
-            entity=self.client_entity,
+            entity=self.feltiv,
             status="active",
         )
         UserRoleMap.objects.create(
             user=self.standard_user,
-            entity=self.client_entity,
+            entity=self.feltiv,
             role_type=self.user_role,
         )
 

@@ -61,7 +61,7 @@ function recordVisit(storageKey: string, path: string) {
 export function useRecentlyViewed() {
   const router = useRouter();
   const { user } = useAuth();
-  const userSuffix = user ? `_${user.entity?.code?.toLowerCase() || user.email}` : "";
+  const userSuffix = user ? `_${user.entity_code?.toLowerCase() || user.email}` : "";
   const storageKey = `recently_viewed_dubplan${userSuffix}`;
 
   const [recentlyViewed, setRecentlyViewed] = useState<RecentlyViewedItem[]>([]);

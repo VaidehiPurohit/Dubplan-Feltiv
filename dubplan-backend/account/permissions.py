@@ -27,11 +27,8 @@ def _get_role_code(user) -> str | None:
 
 
 def _is_global_admin(user) -> bool:
-    """True for Django superusers or users belonging to the FELTIV operating company entity."""
-    return bool(
-        user.is_superuser
-        or (user.entity and user.entity.code == "FELTIV")
-    )
+    """True for Django superusers."""
+    return bool(user.is_superuser)
 
 
 class IsAdminUser(BasePermission):

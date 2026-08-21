@@ -167,8 +167,8 @@ class UserManagementViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        # Multi-tenancy: global admins (superuser or FELTIV entity) see everyone;
-        # entity-scoped admins see only users inside their own entity.
+        # Multi-tenancy: superusers see everyone;
+        # entity-scoped users see only users inside their own entity.
         if _is_global_admin(user):
             qs = User.objects.select_related(
                 "entity", "role_map__role_type"

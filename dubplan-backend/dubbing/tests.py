@@ -105,17 +105,20 @@ class SeriesCRUDAndWorkflowTestCase(TestCase):
         self.assertEqual(serializer.data["project_count"], 1)
 
     def test_series_deletion_cascades_to_project_header(self):
+        from account.models import EntityMaster, UserRoleMap
+        feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+
         # Create series, episode, project header, job header, job episode map
         series = Series.objects.create(name="Narcos Deletion Test", source_language=self.en, status=1)
         dl_es = SeriesDubLanguage.objects.create(series=series, language=self.es)
         episode = Episode.objects.create(series=series, episode_number=1, title="Pilot", status=1)
 
         # Create job episode map
-        ph = ProjectHeader.objects.create(name="Proj Narcos Test", code="P_NARCOS_TEST", product_group=self.pg)
+        ph = ProjectHeader.objects.create(name="Proj Narcos Test", code="P_NARCOS_TEST", product_group=self.pg, entity=feltiv)
         series.project = ph
         series.save()
 
-        jh = JobHeader.objects.create(name="Job Narcos Test ES", code="J_NARCOS_TEST_ES", project=ph)
+        jh = JobHeader.objects.create(name="Job Narcos Test ES", code="J_NARCOS_TEST_ES", project=ph, entity=feltiv)
         jem = JobEpisodeMap.objects.create(job=jh, episode=episode, dub_language=dl_es)
 
         # Confirm all exist initially
@@ -130,11 +133,9 @@ class SeriesCRUDAndWorkflowTestCase(TestCase):
         
         # We need an admin user for authentication since SeriesViewSet uses SecuredModelViewSet
         from django.contrib.auth import get_user_model
-        from account.models import EntityMaster, UserRoleMap
         from internal.models import RoleType
         User = get_user_model()
         admin_role, _ = RoleType.objects.get_or_create(code="admin", defaults={"name": "Admin", "status": 1})
-        feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
         admin_user = User.objects.create_user(
             email="admin_del_test@dubplan.local",
             password="password123",

@@ -52,72 +52,70 @@ class HasProjectPermission(permissions.BasePermission):
             return True
 
         # Resolve entity / tenant isolation
-        # Ensure the object belongs to the user's entity (unless global operating admin)
-        is_global_admin = user.entity and user.entity.code == "FELTIV"
-        if not is_global_admin:
-            # Check if obj has an entity field and it matches
-            obj_entity = getattr(obj, "entity", None)
-            if not obj_entity:
-                # Walk the relationships to resolve entity dynamically
-                class_name = obj.__class__.__name__
-                try:
-                    if class_name == "ProjectHeader":
-                        obj_entity = obj.entity
-                    elif class_name == "JobHeader":
-                        obj_entity = obj.project.entity
-                    elif class_name == "JobDetail":
-                        obj_entity = obj.project.entity
-                    elif class_name == "JobAsset":
-                        obj_entity = obj.project.entity
-                    elif class_name == "ProjectAssignment":
-                        obj_entity = obj.project.entity
-                    elif class_name == "Series":
-                        obj_entity = obj.project.entity if obj.project else None
-                    elif class_name == "SeriesDubLanguage":
-                        obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
-                    elif class_name == "Season":
-                        obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
-                    elif class_name == "Episode":
-                        obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
-                    elif class_name == "JobEpisodeMap":
-                        obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
-                    elif class_name == "LanguageMasterCharacter":
-                        obj_entity = obj.series_dub_language.series.project.entity if (obj.series_dub_language and obj.series_dub_language.series and obj.series_dub_language.series.project) else None
-                    elif class_name == "SeriesMasterCharacter":
-                        obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
-                    elif class_name == "SeriesMasterCharacterLink":
-                        obj_entity = obj.series_master_character.series.project.entity if (obj.series_master_character and obj.series_master_character.series and obj.series_master_character.series.project) else None
-                    elif class_name == "Character":
-                        obj_entity = obj.job_asset.project.entity if (obj.job_asset and obj.job_asset.project) else None
-                    elif class_name == "Dialogue":
-                        obj_entity = obj.character.job_asset.project.entity if (obj.character and obj.character.job_asset and obj.character.job_asset.project) else None
-                    elif class_name == "DialogueTranslationVersion":
-                        obj_entity = obj.dialogue.character.job_asset.project.entity if (obj.dialogue and obj.dialogue.character and obj.dialogue.character.job_asset and obj.dialogue.character.job_asset.project) else None
-                    elif class_name == "LanguageCharacterActorHistory":
-                        obj_entity = obj.actor.entity if obj.actor else None
-                    elif class_name == "ActorPreviousWork":
-                        obj_entity = obj.actor.entity if obj.actor else None
-                    elif class_name == "JobCasting":
-                        obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
-                    elif class_name == "StudioRoom":
-                        obj_entity = obj.studio.entity if obj.studio else None
-                    elif class_name == "RoomAvailability":
-                        obj_entity = obj.room.studio.entity if (obj.room and obj.room.studio) else None
-                    elif class_name == "StudioBooking":
-                        obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
-                    elif class_name == "RecordingSession":
-                        obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
-                    elif class_name == "SessionParticipant":
-                        obj_entity = obj.session.job.project.entity if (obj.session and obj.session.job and obj.session.job.project) else None
-                    elif class_name == "SessionFeedback":
-                        obj_entity = obj.session.job.project.entity if (obj.session and obj.session.job and obj.session.job.project) else None
-                    elif class_name == "EstimationLog":
-                        obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
-                except AttributeError:
-                    obj_entity = None
+        # Ensure the object belongs to the user's entity
+        # Check if obj has an entity field and it matches
+        obj_entity = getattr(obj, "entity", None)
+        if not obj_entity:
+            # Walk the relationships to resolve entity dynamically
+            class_name = obj.__class__.__name__
+            try:
+                if class_name == "ProjectHeader":
+                    obj_entity = obj.entity
+                elif class_name == "JobHeader":
+                    obj_entity = obj.project.entity
+                elif class_name == "JobDetail":
+                    obj_entity = obj.project.entity
+                elif class_name == "JobAsset":
+                    obj_entity = obj.project.entity
+                elif class_name == "ProjectAssignment":
+                    obj_entity = obj.project.entity
+                elif class_name == "Series":
+                    obj_entity = obj.project.entity if obj.project else None
+                elif class_name == "SeriesDubLanguage":
+                    obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
+                elif class_name == "Season":
+                    obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
+                elif class_name == "Episode":
+                    obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
+                elif class_name == "JobEpisodeMap":
+                    obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
+                elif class_name == "LanguageMasterCharacter":
+                    obj_entity = obj.series_dub_language.series.project.entity if (obj.series_dub_language and obj.series_dub_language.series and obj.series_dub_language.series.project) else None
+                elif class_name == "SeriesMasterCharacter":
+                    obj_entity = obj.series.project.entity if (obj.series and obj.series.project) else None
+                elif class_name == "SeriesMasterCharacterLink":
+                    obj_entity = obj.series_master_character.series.project.entity if (obj.series_master_character and obj.series_master_character.series and obj.series_master_character.series.project) else None
+                elif class_name == "Character":
+                    obj_entity = obj.job_asset.project.entity if (obj.job_asset and obj.job_asset.project) else None
+                elif class_name == "Dialogue":
+                    obj_entity = obj.character.job_asset.project.entity if (obj.character and obj.character.job_asset and obj.character.job_asset.project) else None
+                elif class_name == "DialogueTranslationVersion":
+                    obj_entity = obj.dialogue.character.job_asset.project.entity if (obj.dialogue and obj.dialogue.character and obj.dialogue.character.job_asset and obj.dialogue.character.job_asset.project) else None
+                elif class_name == "LanguageCharacterActorHistory":
+                    obj_entity = obj.actor.entity if obj.actor else None
+                elif class_name == "ActorPreviousWork":
+                    obj_entity = obj.actor.entity if obj.actor else None
+                elif class_name == "JobCasting":
+                    obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
+                elif class_name == "StudioRoom":
+                    obj_entity = obj.studio.entity if obj.studio else None
+                elif class_name == "RoomAvailability":
+                    obj_entity = obj.room.studio.entity if (obj.room and obj.room.studio) else None
+                elif class_name == "StudioBooking":
+                    obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
+                elif class_name == "RecordingSession":
+                    obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
+                elif class_name == "SessionParticipant":
+                    obj_entity = obj.session.job.project.entity if (obj.session and obj.session.job and obj.session.job.project) else None
+                elif class_name == "SessionFeedback":
+                    obj_entity = obj.session.job.project.entity if (obj.session and obj.session.job and obj.session.job.project) else None
+                elif class_name == "EstimationLog":
+                    obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
+            except AttributeError:
+                obj_entity = None
 
-            if not obj_entity or obj_entity != user.entity:
-                return False
+        if not obj_entity or obj_entity != user.entity:
+            return False
 
         # Fetch role
         try:

@@ -652,11 +652,13 @@ const SeriesList = () => {
                     Master Characters
                   </Button>
                 </Link>
-                <Link href={`/series/${selectedSeries.id}`}>
-                  <Button type="primary" size="small" className="w-full flex-1 md:flex-initial">
-                    Manage Episodes
-                  </Button>
-                </Link>
+                {selectedSeries.type !== 'movie' && (
+                  <Link href={`/series/${selectedSeries.id}`}>
+                    <Button type="primary" size="small" className="w-full flex-1 md:flex-initial">
+                      Manage Episodes
+                    </Button>
+                  </Link>
+                )}
               </div>
             </div>
 
@@ -664,14 +666,14 @@ const SeriesList = () => {
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                 <Title level={5} style={{ margin: 0 }}>
-                  Episodes for {selectedSeries.name} ({filteredProjects.length})
+                  {selectedSeries.type === 'movie' ? `Dubbing Projects for ${selectedSeries.name}` : `Episodes for ${selectedSeries.name}`} ({filteredProjects.length})
                 </Title>
 
                 {/* Projects Filter and Search */}
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <Input
                     prefix={<SearchOutlined className="text-gray-400" />}
-                    placeholder="Search episode or language..."
+                    placeholder={selectedSeries.type === 'movie' ? "Search language..." : "Search episode or language..."}
                     value={projectSearchQuery}
                     onChange={(e) => setProjectSearchQuery(e.target.value)}
                     allowClear
@@ -694,7 +696,7 @@ const SeriesList = () => {
 
               {/* Grid of Project Cards */}
               {filteredProjects.length === 0 ? (
-                <Empty description="No episodes match the search or filter criteria. Create an episode and backfill languages to spin up projects!" />
+                <Empty description={selectedSeries.type === 'movie' ? "No projects match the search or filter criteria." : "No episodes match the search or filter criteria. Create an episode and backfill languages to spin up projects!"} />
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {filteredProjects.map((project) => {
@@ -706,7 +708,7 @@ const SeriesList = () => {
                         size="small"
                         title={
                           <div className="truncate pr-4 text-sm font-semibold">
-                            Ep {project.episode_number ?? '—'}: {project.episode_title || 'Untitled'}
+                            {selectedSeries.type === 'movie' ? `${project.language_name} Dub` : `Ep ${project.episode_number ?? '—'}: ${project.episode_title || 'Untitled'}`}
                           </div>
                         }
                         extra={
@@ -720,7 +722,9 @@ const SeriesList = () => {
                               toggleFavorite({
                                 id: project.id,
                                 type: 'project',
-                                name: `${project.series_name} — Ep. ${project.episode_number} — ${project.language_name}`,
+                                name: selectedSeries.type === 'movie'
+                                  ? `${project.series_name} — ${project.language_name} Dub`
+                                  : `${project.series_name} — Ep. ${project.episode_number} — ${project.language_name}`,
                               });
                             }}
                           >
