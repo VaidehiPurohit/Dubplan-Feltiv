@@ -409,6 +409,7 @@ const Analytics = () => {
                   columns={columns}
                   dataSource={perCharacter}
                   pagination={false}
+                  scroll={{ x: 'max-content' }}
                 />
               </Card>
             </>
@@ -461,6 +462,7 @@ const Analytics = () => {
                   columns={estimationColumns}
                   dataSource={estimationLogList}
                   pagination={false}
+                  scroll={{ x: 'max-content' }}
                 />
               </Card>
             </>

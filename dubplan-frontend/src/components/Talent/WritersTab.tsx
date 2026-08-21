@@ -72,27 +72,6 @@ interface WriterPreviousWork {
   notes?: string;
 }
 
-const INITIAL_MOCK_CREDITS: Omit<WriterPreviousWork, 'id' | 'writer'>[] = [
-  {
-    project_title: 'Spirited Away Sequel Dub',
-    role_type: 'Dialogue Writer',
-    language: 'Hindi',
-    year: 2025,
-    episode_count: 1,
-    cost_per_episode: 1200,
-    notes: 'Translated and timed original Japanese script for theatrical Hindi release.'
-  },
-  {
-    project_title: 'Cyberpunk Chronicles',
-    role_type: 'Script Writer',
-    language: 'Spanish',
-    year: 2026,
-    episode_count: 10,
-    cost_per_episode: 450,
-    notes: 'Created slang translation guide and adapted futuristic dialogue.'
-  }
-];
-
 const WRITER_ROLES = ['Script Writer', 'Dialogue Writer', 'Adaptation Writer'] as const;
 
 function computeWriterStats(credits: WriterPreviousWork[]) {
@@ -170,21 +149,9 @@ export function WritersTab() {
     [writers, selectedWriterId]
   );
 
-  // Seed mock credits on writer selection
+  // Reset previous work filters on writer selection
   useEffect(() => {
     if (selectedWriterId) {
-      setWriterCredits((prev) => {
-        const hasWork = prev.some(c => c.writer === selectedWriterId);
-        if (!hasWork) {
-          const seeded = INITIAL_MOCK_CREDITS.map((c, i) => ({
-            ...c,
-            id: `seed-${selectedWriterId}-${i}`,
-            writer: selectedWriterId
-          })) as WriterPreviousWork[];
-          return [...prev, ...seeded];
-        }
-        return prev;
-      });
       setFilterLanguage('all');
       setFilterYear('all');
       setFilterRoleType('all');
@@ -399,7 +366,7 @@ export function WritersTab() {
       ) : (
         <Row gutter={16}>
           {/* Writers Directory List on Left */}
-          <Col span={8}>
+          <Col xs={24} lg={8} className="mb-6 lg:mb-0">
             <Card bodyStyle={{ padding: 12 }} title="Writers Directory">
               <Space direction="vertical" className="w-full" size={12}>
                 <Input

@@ -271,6 +271,7 @@ export default function SeriesMasterCharactersPage() {
           loading={masterLoading}
           pagination={{ pageSize: 20 }}
           bordered
+          scroll={{ x: 'max-content' }}
         />
       </Card>
 

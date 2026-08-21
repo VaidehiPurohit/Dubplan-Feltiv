@@ -471,46 +471,141 @@ class StudioBookingViewSet(SecuredModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="check-conflicts")
     def check_conflicts_view(self, request):
-        """POST {room, booking_date, start_time, end_time, actor?} -> {conflicts: [...]}"""
+        """POST {room, booking_date, start_time, end_time, actor?, session_id?} -> {conflicts: [...]}"""
         data = request.data
         room = m.StudioRoom.objects.get(pk=data["room"])
         actor = m.Actor.objects.get(pk=data["actor"]) if data.get("actor") else None
+        
+        # Resolve exclude_booking_id from session_id if editing
+        exclude_booking_id = None
+        session_id = data.get("session_id")
+        if session_id:
+            try:
+                session = m.RecordingSession.objects.get(pk=session_id)
+                booking = m.StudioBooking.objects.filter(
+                    job=session.job,
+                    booking_date=session.scheduled_date,
+                    start_time=session.start_time,
+                    end_time=session.end_time,
+                ).first()
+                if booking:
+                    exclude_booking_id = booking.pk
+            except m.RecordingSession.DoesNotExist:
+                pass
+
         conflicts = check_conflicts(
             room,
             dt.date.fromisoformat(data["booking_date"]),
             dt.time.fromisoformat(data["start_time"]),
             dt.time.fromisoformat(data["end_time"]),
             actor=actor,
+            exclude_booking_id=exclude_booking_id,
         )
         return Response({"conflicts": conflicts})
 
     @action(detail=False, methods=["post"], url_path="schedule-session")
     def schedule_session_view(self, request):
-        """POST {room, job, booking_date, start_time, end_time, actor?, character?, notes?}"""
+        """POST {room, job, booking_date, start_time, end_time, actor?, character?, notes?, session_id?}"""
         data = request.data
         room = m.StudioRoom.objects.get(pk=data["room"])
         job = JobHeader.objects.get(pk=data["job"])
         actor = m.Actor.objects.get(pk=data["actor"]) if data.get("actor") else None
         character = m.Character.objects.get(pk=data["character"]) if data.get("character") else None
-        booking, session = schedule_session(
-            room,
-            job,
-            dt.date.fromisoformat(data["booking_date"]),
-            dt.time.fromisoformat(data["start_time"]),
-            dt.time.fromisoformat(data["end_time"]),
-            actor=actor,
-            character=character,
-            notes=data.get("notes"),
-        )
-        for asset in JobAsset.objects.filter(job=job):
-            advance_stage(asset, "P002", status="completed", remarks=f"Session scheduled at {room}")
-        return Response(
-            {
-                "booking": s.StudioBookingSerializer(booking).data,
-                "session": s.RecordingSessionSerializer(session).data,
-            },
-            status=status.HTTP_201_CREATED,
-        )
+        booking_date = dt.date.fromisoformat(data["booking_date"])
+        start_time = dt.time.fromisoformat(data["start_time"])
+        end_time = dt.time.fromisoformat(data["end_time"])
+        notes = data.get("notes")
+
+        session_id = data.get("session_id")
+        if session_id:
+            # UPDATE FLOW (EDITS AN EXISTING SESSION)
+            session = m.RecordingSession.objects.get(pk=session_id)
+            booking = m.StudioBooking.objects.filter(
+                job=session.job,
+                booking_date=session.scheduled_date,
+                start_time=session.start_time,
+                end_time=session.end_time,
+            ).first()
+
+            duration_hours = (
+                datetime.combine(booking_date, end_time) - datetime.combine(booking_date, start_time)
+            ).total_seconds() / 3600
+
+            # Studio Cost
+            studio_hourly_cost = float(room.hourly_cost or 0)
+            studio_cost = studio_hourly_cost * duration_hours
+
+            # Actor Cost
+            actor_cost = 0.0
+            if actor:
+                casting_query = m.JobCasting.objects.filter(job=job, actor=actor)
+                if character:
+                    casting_query = casting_query.filter(character=character)
+                casting = casting_query.first()
+                if casting and casting.project_rate is not None:
+                    actor_hourly_rate = float(casting.project_rate)
+                elif actor.cost_per_hour is not None:
+                    actor_hourly_rate = float(actor.cost_per_hour)
+                else:
+                    actor_hourly_rate = 0.0
+                actor_cost = actor_hourly_rate * duration_hours
+
+            total_cost = studio_cost + actor_cost
+
+            with transaction.atomic():
+                if booking:
+                    booking.room = room
+                    booking.booking_date = booking_date
+                    booking.start_time = start_time
+                    booking.end_time = end_time
+                    booking.duration_hours = duration_hours
+                    booking.total_cost = total_cost
+                    booking.notes = notes
+                    booking.save()
+
+                session.actor = actor
+                session.studio = room.studio
+                session.character = character
+                session.scheduled_date = booking_date
+                session.start_time = start_time
+                session.end_time = end_time
+                session.estimated_duration = duration_hours * 60
+                session.notes = notes
+                session.save()
+
+                m.SessionParticipant.objects.filter(session=session).delete()
+                if actor is not None and character is not None:
+                    m.SessionParticipant.objects.create(session=session, character=character, actor=actor)
+
+            return Response(
+                {
+                    "booking": s.StudioBookingSerializer(booking).data if booking else None,
+                    "session": s.RecordingSessionSerializer(session).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        else:
+            # CREATE FLOW
+            booking, session = schedule_session(
+                room,
+                job,
+                booking_date,
+                start_time,
+                end_time,
+                actor=actor,
+                character=character,
+                notes=notes,
+            )
+            for asset in JobAsset.objects.filter(job=job):
+                advance_stage(asset, "P002", status="completed", remarks=f"Session scheduled at {room}")
+            return Response(
+                {
+                    "booking": s.StudioBookingSerializer(booking).data,
+                    "session": s.RecordingSessionSerializer(session).data,
+                },
+                status=status.HTTP_201_CREATED,
+            )
 
 
 class RecordingSessionViewSet(SecuredModelViewSet):

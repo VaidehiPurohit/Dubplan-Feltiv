@@ -401,6 +401,7 @@ const Characters = () => {
                   pagination={false}
                   bordered
                   size="small"
+                  scroll={{ x: 'max-content' }}
                   onRow={(record) => ({
                     onClick: () =>
                       router.push(`/project/${projectId}/dialogues?character=${record.id}`),

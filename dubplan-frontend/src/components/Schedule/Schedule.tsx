@@ -91,6 +91,7 @@ interface ConflictCheckPayload {
   start_time: string;
   end_time: string;
   actor?: string;
+  session_id?: string;
 }
 
 interface ScheduleSessionPayload extends ConflictCheckPayload {
@@ -311,6 +312,7 @@ const Schedule = () => {
         message.success('Session scheduled successfully.');
         setIsScheduleModalOpen(false);
         form.resetFields();
+        queryClient.invalidateQueries(['all-bookings']);
         if (roomId) queryClient.invalidateQueries(['room-availability', roomId]);
         if (jobId) queryClient.invalidateQueries(['recording-sessions', jobId]);
       },
@@ -407,6 +409,7 @@ const Schedule = () => {
       actor: primaryActor || undefined,
       character: primaryCharacter || undefined,
       notes: combinedNotes,
+      session_id: editingSession ? editingSession.id : undefined,
     };
 
     // First check conflicts, then proceed
@@ -462,7 +465,16 @@ const Schedule = () => {
     form.resetFields();
     
     if (session) {
-      const roomObj = allRooms.find(r => r.id === session.studio);
+      const bookingObj = allBookings.find(
+        (b) =>
+          b.job === session.job &&
+          b.booking_date === session.scheduled_date &&
+          session.start_time &&
+          b.start_time.startsWith(session.start_time.slice(0, 5)) &&
+          session.end_time &&
+          b.end_time.startsWith(session.end_time.slice(0, 5))
+      );
+      const roomObj = bookingObj ? allRooms.find((r) => r.id === bookingObj.room) : null;
       setStudioId(roomObj?.studio);
       setRoomId(roomObj?.id);
       
@@ -510,7 +522,16 @@ const Schedule = () => {
 
   // Helper to resolve card costs & castings
   const getSessionCosts = (session: RecordingSession) => {
-    const roomObj = allRooms.find((r) => r.id === session.studio);
+    const bookingObj = allBookings.find(
+      (b) =>
+        b.job === session.job &&
+        b.booking_date === session.scheduled_date &&
+        session.start_time &&
+        b.start_time.startsWith(session.start_time.slice(0, 5)) &&
+        session.end_time &&
+        b.end_time.startsWith(session.end_time.slice(0, 5))
+    );
+    const roomObj = bookingObj ? allRooms.find((r) => r.id === bookingObj.room) : null;
     
     // Parse ensemble casting IDs or fallback to primary
     let castingIds: string[] = [];

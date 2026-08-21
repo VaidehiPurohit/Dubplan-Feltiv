@@ -320,7 +320,7 @@ export function ActorsTab() {
       ) : (
         <Row gutter={16}>
           {/* Actors Directory List on Left */}
-          <Col span={8}>
+          <Col xs={24} lg={8} className="mb-6 lg:mb-0">
             <Card bodyStyle={{ padding: 12 }} title="Talent Directory">
               <Space direction="vertical" className="w-full" size={12}>
                 <Input

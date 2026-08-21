@@ -566,6 +566,7 @@ const DialogueEditor = () => {
                   columns={columns}
                   dataSource={filteredDialogueList}
                   pagination={{ pageSize: 20 }}
+                  scroll={{ x: 'max-content' }}
                 />
               )}
             </>
