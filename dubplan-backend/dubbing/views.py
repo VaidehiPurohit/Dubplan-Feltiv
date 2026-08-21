@@ -44,21 +44,21 @@ class SecuredModelViewSet(viewsets.ModelViewSet):
                 # 2. Relational fallback checks
                 class_name = model.__name__
                 if class_name == "Series":
-                    qs = qs.filter(project__entity=user.entity)
+                    qs = qs.filter(entity=user.entity)
                 elif class_name == "SeriesDubLanguage":
-                    qs = qs.filter(series__project__entity=user.entity)
+                    qs = qs.filter(series__entity=user.entity)
                 elif class_name == "Season":
-                    qs = qs.filter(series__project__entity=user.entity)
+                    qs = qs.filter(series__entity=user.entity)
                 elif class_name == "Episode":
-                    qs = qs.filter(series__project__entity=user.entity)
+                    qs = qs.filter(series__entity=user.entity)
                 elif class_name == "JobEpisodeMap":
-                    qs = qs.filter(job__project__entity=user.entity)
+                    qs = qs.filter(episode__series__entity=user.entity)
                 elif class_name == "LanguageMasterCharacter":
-                    qs = qs.filter(series_dub_language__series__project__entity=user.entity)
+                    qs = qs.filter(series_dub_language__series__entity=user.entity)
                 elif class_name == "SeriesMasterCharacter":
-                    qs = qs.filter(series__project__entity=user.entity)
+                    qs = qs.filter(series__entity=user.entity)
                 elif class_name == "SeriesMasterCharacterLink":
-                    qs = qs.filter(series_master_character__series__project__entity=user.entity)
+                    qs = qs.filter(series_master_character__series__entity=user.entity)
                 elif class_name == "Character":
                     qs = qs.filter(job_asset__project__entity=user.entity)
                 elif class_name == "Dialogue":

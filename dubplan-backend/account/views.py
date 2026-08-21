@@ -167,13 +167,8 @@ class UserManagementViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        # Multi-tenancy: superusers see everyone;
-        # entity-scoped users see only users inside their own entity.
-        if _is_global_admin(user):
-            qs = User.objects.select_related(
-                "entity", "role_map__role_type"
-            ).prefetch_related("project_assignments").all()
-        elif user.entity:
+        # Multi-tenancy: every user list/search endpoint is strictly scoped to request.user.entity.
+        if user.is_authenticated and user.entity:
             qs = User.objects.select_related(
                 "entity", "role_map__role_type"
             ).prefetch_related("project_assignments").filter(entity=user.entity)
@@ -205,7 +200,7 @@ class UserManagementViewSet(viewsets.ModelViewSet):
             raise ValidationError({"entity_id": "Entity not found."})
 
         # Entity-scoped admins can only invite into their own entity.
-        if not _is_global_admin(request.user) and request.user.entity != entity:
+        if request.user.entity != entity:
             raise PermissionDenied(
                 "You can only manage users within your own organisation."
             )
@@ -329,7 +324,7 @@ class UserManagementViewSet(viewsets.ModelViewSet):
         if user_to_deactivate == request.user:
             raise ValidationError({"detail": "You cannot deactivate your own account."})
 
-        if not _is_global_admin(request.user) and request.user.entity != user_to_deactivate.entity:
+        if request.user.entity != user_to_deactivate.entity:
             raise PermissionDenied(
                 "You can only deactivate users within your own organisation."
             )
@@ -352,7 +347,7 @@ class UserManagementViewSet(viewsets.ModelViewSet):
         """Restore a previously deactivated user's access."""
         user_to_reactivate = self.get_object()
 
-        if not _is_global_admin(request.user) and request.user.entity != user_to_reactivate.entity:
+        if request.user.entity != user_to_reactivate.entity:
             raise PermissionDenied(
                 "You can only reactivate users within your own organisation."
             )

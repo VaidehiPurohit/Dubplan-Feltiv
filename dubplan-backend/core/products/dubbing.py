@@ -40,6 +40,7 @@ class DubbingProjectView(viewsets.ViewSet):
     @transaction.atomic
     def create(self, request):
         data = request.data
+        user = request.user
         product_group = ProductGroup.objects.get(code="DB")
         product = ProductMaster.objects.get(
             productmaster_code=data.get("product_code", "DB-PP"), product_group=product_group
@@ -52,6 +53,7 @@ class DubbingProjectView(viewsets.ViewSet):
             series = Series.objects.create(
                 name=data["series_name"],
                 source_language_id=data.get("source_language_id"),
+                entity=user.entity,
             )
 
         season = None
@@ -77,6 +79,7 @@ class DubbingProjectView(viewsets.ViewSet):
                 "name": f"{series.name} ({dub_language.language})",
                 "product_group": product_group,
                 "product": product,
+                "entity": user.entity,
             },
         )
         series.project = series.project or project
@@ -88,6 +91,7 @@ class DubbingProjectView(viewsets.ViewSet):
             code=f"{episode.id}-{dub_language.id}",
             product=product,
             job_status=0,
+            entity=user.entity,
         )
         JobDetail.objects.create(
             project=project,
@@ -95,12 +99,14 @@ class DubbingProjectView(viewsets.ViewSet):
             title=job.name,
             source_language_id=data.get("source_language_id"),
             target_language_id=data["target_language_id"],
+            entity=user.entity,
         )
         asset = JobAsset.objects.create(
             project=project,
             job=job,
             source_scripts_status="NU",
             delivery_scripts_status="P",
+            entity=user.entity,
         )
         job_episode_map = JobEpisodeMap.objects.create(
             job=job, episode=episode, dub_language=dub_language
