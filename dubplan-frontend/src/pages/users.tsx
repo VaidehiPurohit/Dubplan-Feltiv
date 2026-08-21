@@ -498,26 +498,10 @@ export default function UsersPage() {
             <Input placeholder="Last Name" />
           </Form.Item>
 
-          {/* Entity picker: hidden for non-platform admins (auto-fills their own entity) */}
-          {currentUser?.is_superuser ? (
-            <Form.Item
-              name="entity_id"
-              label="Organisation / Tenant"
-              rules={[{ required: true, message: 'Organisation is required' }]}
-            >
-              <Select>
-                {entities.map((ent) => (
-                  <Select.Option key={ent.id} value={ent.id}>
-                    {ent.name} ({ent.code})
-                  </Select.Option>
-                ))}
-              </Select>
-            </Form.Item>
-          ) : (
-            <Form.Item name="entity_id" hidden initialValue={currentUser?.entity}>
-              <Input />
-            </Form.Item>
-          )}
+          {/* Entity picker: always hidden in product UI (auto-stamps their own entity) */}
+          <Form.Item name="entity_id" hidden initialValue={currentUser?.entity}>
+            <Input />
+          </Form.Item>
 
           <Form.Item
             name="role_code"
