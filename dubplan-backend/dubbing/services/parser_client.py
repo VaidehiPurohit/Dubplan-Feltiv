@@ -37,7 +37,11 @@ def parse_script(file_path: str, job_asset_id: str, provider: str) -> dict:
             return resp.json()
         except requests.RequestException as exc:
             last_error = exc
-            logger.warning("[Python Parser] Error on attempt %s: %s", attempt + 1, exc)
+            resp_content = ""
+            if hasattr(exc, "response") and exc.response is not None:
+                resp_content = f" | Response Body: {exc.response.text}"
+            logger.warning("[Python Parser] Error on attempt %s: %s%s", attempt + 1, exc, resp_content)
+            print(f"[Python Parser] Error on attempt {attempt + 1}: {exc}{resp_content}")
             if attempt < MAX_RETRIES:
                 time.sleep(2 * (attempt + 1))
     raise RuntimeError(f"Failed to parse script after {MAX_RETRIES + 1} attempts: {last_error}")

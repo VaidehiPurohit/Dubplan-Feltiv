@@ -38,6 +38,11 @@ def _extract_by_ext(source, ext: str, open_mode: str = "path") -> str:
 
     elif ext == ".docx":
         buf = io.BytesIO(raw) if raw is not None else source
+        print("SOURCE TYPE:", type(source))
+        print("BUF TYPE:", type(buf))
+        print("BUF:", repr(buf))
+        print("DOCX:", docx)
+        print("DOCX FILE:", getattr(docx, "__file__", None))
         doc = docx.Document(buf)
         paragraphs_text = [para.text for para in doc.paragraphs]
         tables_text = []

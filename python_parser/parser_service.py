@@ -11,30 +11,42 @@ import os
 import time
 from fastapi import HTTPException
 async def parse_script(request):
-    file_path = request.path
+    import traceback
+    import logging
+    
+    logger = logging.getLogger(__name__)
+    logger.info(f"[Parser Service] Starting parse_script for path: {request.path}, provider: {request.provider}")
+    print(f"[Parser Service] Starting parse_script for path: {request.path}, provider: {request.provider}")
 
-    # Blob/HTTP URL
-    if file_path.startswith("http://") or file_path.startswith("https://"):
-        response = requests.get(file_path)
-        response.raise_for_status()
-
-        suffix = os.path.splitext(urlparse(file_path).path)[1]
-
-        temp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-        temp.write(response.content)
-        temp.close()
-
-        file_path = temp.name
-
-    # Local file
-    elif not os.path.isabs(file_path):
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        file_path = os.path.join(base_dir, file_path)
-
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail=f"File not found: {file_path}")
-        
     try:
+        file_path = request.path
+
+        # Blob/HTTP URL
+        if file_path.startswith("http://") or file_path.startswith("https://"):
+            logger.info(f"[Parser Service] Downloading file from URL: {file_path}")
+            print(f"[Parser Service] Downloading file from URL: {file_path}")
+            response = requests.get(file_path)
+            response.raise_for_status()
+
+            suffix = os.path.splitext(urlparse(file_path).path)[1]
+
+            temp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+            temp.write(response.content)
+            temp.close()
+
+            file_path = temp.name
+
+        # Local file
+        elif not os.path.isabs(file_path):
+            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            file_path = os.path.join(base_dir, file_path)
+
+        logger.info(f"[Parser Service] Resolved file path: {file_path}")
+        print(f"[Parser Service] Resolved file path: {file_path}")
+
+        if not os.path.exists(file_path):
+            raise HTTPException(status_code=404, detail=f"File not found: {file_path}")
+        
         total_start = time.time()
         
         # Step 1: Extract Text
@@ -145,4 +157,9 @@ async def parse_script(request):
         return unified_script
 
     except Exception as e:
+        logger.error("[Parser Service] Exception in parse_script:")
+        logger.error(traceback.format_exc())
+        traceback.print_exc()
+        if isinstance(e, HTTPException):
+            raise
         raise HTTPException(status_code=500, detail=str(e))
