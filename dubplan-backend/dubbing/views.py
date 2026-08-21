@@ -38,10 +38,57 @@ class SecuredModelViewSet(viewsets.ModelViewSet):
         # Tenant isolation
         model = self.queryset.model if self.queryset is not None else None
         if model:
-            has_entity_field = any(f.name == "entity" for f in model._meta.fields)
             is_global_admin = user.entity and user.entity.code == "FELTIV"
-            if has_entity_field and not is_global_admin:
-                qs = qs.filter(entity=user.entity)
+            if not is_global_admin:
+                # 1. Direct entity field check
+                has_entity_field = any(f.name == "entity" for f in model._meta.fields)
+                if has_entity_field:
+                    qs = qs.filter(entity=user.entity)
+                else:
+                    # 2. Relational fallback checks
+                    class_name = model.__name__
+                    if class_name == "Series":
+                        qs = qs.filter(project__entity=user.entity)
+                    elif class_name == "SeriesDubLanguage":
+                        qs = qs.filter(series__project__entity=user.entity)
+                    elif class_name == "Season":
+                        qs = qs.filter(series__project__entity=user.entity)
+                    elif class_name == "Episode":
+                        qs = qs.filter(series__project__entity=user.entity)
+                    elif class_name == "JobEpisodeMap":
+                        qs = qs.filter(job__project__entity=user.entity)
+                    elif class_name == "LanguageMasterCharacter":
+                        qs = qs.filter(series_dub_language__series__project__entity=user.entity)
+                    elif class_name == "SeriesMasterCharacter":
+                        qs = qs.filter(series__project__entity=user.entity)
+                    elif class_name == "SeriesMasterCharacterLink":
+                        qs = qs.filter(series_master_character__series__project__entity=user.entity)
+                    elif class_name == "Character":
+                        qs = qs.filter(job_asset__project__entity=user.entity)
+                    elif class_name == "Dialogue":
+                        qs = qs.filter(character__job_asset__project__entity=user.entity)
+                    elif class_name == "DialogueTranslationVersion":
+                        qs = qs.filter(dialogue__character__job_asset__project__entity=user.entity)
+                    elif class_name == "LanguageCharacterActorHistory":
+                        qs = qs.filter(actor__entity=user.entity)
+                    elif class_name == "ActorPreviousWork":
+                        qs = qs.filter(actor__entity=user.entity)
+                    elif class_name == "JobCasting":
+                        qs = qs.filter(job__project__entity=user.entity)
+                    elif class_name == "StudioRoom":
+                        qs = qs.filter(studio__entity=user.entity)
+                    elif class_name == "RoomAvailability":
+                        qs = qs.filter(room__studio__entity=user.entity)
+                    elif class_name == "StudioBooking":
+                        qs = qs.filter(job__project__entity=user.entity)
+                    elif class_name == "RecordingSession":
+                        qs = qs.filter(job__project__entity=user.entity)
+                    elif class_name == "SessionParticipant":
+                        qs = qs.filter(session__job__project__entity=user.entity)
+                    elif class_name == "SessionFeedback":
+                        qs = qs.filter(session__job__project__entity=user.entity)
+                    elif class_name == "EstimationLog":
+                        qs = qs.filter(job__project__entity=user.entity)
 
         # Role scoping
         role_code = _get_role_code(user)
@@ -82,6 +129,16 @@ class SecuredModelViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(job__project__user_assignments__user=user).distinct()
 
         return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        model = self.queryset.model if (self.queryset is not None and hasattr(self.queryset, "model")) else None
+        if model:
+            has_entity_field = any(f.name == "entity" for f in model._meta.fields)
+            if has_entity_field and user.is_authenticated and user.entity:
+                serializer.save(entity=user.entity)
+                return
+        serializer.save()
 
 from rest_framework.permissions import AllowAny
 class SeriesViewSet(SecuredModelViewSet):

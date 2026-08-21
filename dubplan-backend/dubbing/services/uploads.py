@@ -38,8 +38,9 @@ def save_upload(job_asset, uploaded_file, file_type: str):
     subdir = "scripts" if file_type == "script" else "media"
     stored_name = f"{uuid.uuid4().hex}{ext}"
 
-    # Save to storage (Azure Blob Storage or FileSystemStorage)
-    relative_path = f"uploads/{subdir}/{stored_name}"
+    # Save to storage (Azure Blob Storage or FileSystemStorage) with tenant-isolated subfolder
+    entity_code = job_asset.entity.code.lower() if (job_asset.entity and job_asset.entity.code) else "default"
+    relative_path = f"uploads/{entity_code}/{subdir}/{stored_name}"
     actual_path = default_storage.save(relative_path, uploaded_file)
 
     # Resolve URL
@@ -152,7 +153,8 @@ def save_pasted_text(job_asset, raw_text: str):
     and treated exactly like an uploaded script from that point on.
     """
     stored_name = f"{uuid.uuid4().hex}.txt"
-    relative_path = f"uploads/scripts/{stored_name}"
+    entity_code = job_asset.entity.code.lower() if (job_asset.entity and job_asset.entity.code) else "default"
+    relative_path = f"uploads/{entity_code}/scripts/{stored_name}"
 
     # Save to storage using ContentFile
     actual_path = default_storage.save(relative_path, ContentFile(raw_text.encode("utf-8")))

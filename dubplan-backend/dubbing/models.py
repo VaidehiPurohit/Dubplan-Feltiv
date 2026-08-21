@@ -4,6 +4,16 @@ from internal.models import CustomTimeStampedModel, CustomTimeStampedActivatorMo
 from core.models import ProjectHeader, JobHeader, JobAsset
 
 
+def series_poster_path(instance, filename):
+    entity_code = instance.project.entity.code.lower() if (instance.project and instance.project.entity and instance.project.entity.code) else "default"
+    return f"posters/{entity_code}/{filename}"
+
+
+def writer_resume_path(instance, filename):
+    entity_code = instance.entity.code.lower() if (instance.entity and instance.entity.code) else "default"
+    return f"writer_resumes/{entity_code}/{filename}"
+
+
 # =============================================================================
 # Series / Season / Episode hierarchy
 # No Panther equivalent — DubPlan-specific. Links into core.ProjectHeader
@@ -19,7 +29,7 @@ class Series(CustomTimeStampedActivatorModel):
 
     name = models.CharField(max_length=200)
     description = models.TextField(null=True, blank=True)
-    poster = models.FileField(upload_to="posters/", null=True, blank=True)
+    poster = models.FileField(upload_to=series_poster_path, null=True, blank=True)
     type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="series")
     source_language = models.ForeignKey(
         Language, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -357,7 +367,7 @@ class Writer(CustomTimeStampedModel):
     # Professional skills — stored as a comma-joined string of SKILL_CHOICES keys
     skills              = models.CharField(max_length=500, null=True, blank=True)
     portfolio_url       = models.URLField(max_length=500, null=True, blank=True)
-    resume              = models.FileField(upload_to="writer_resumes/", null=True, blank=True)
+    resume              = models.FileField(upload_to=writer_resume_path, null=True, blank=True)
     rate_per_episode    = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     entity              = models.ForeignKey(
         "account.EntityMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
@@ -428,6 +438,9 @@ class Studio(CustomTimeStampedActivatorModel):
     time_zone = models.CharField(max_length=50, null=True, blank=True)
     currency = models.CharField(max_length=10, null=True, blank=True)
     notes = models.TextField(null=True, blank=True)
+    entity = models.ForeignKey(
+        "account.EntityMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     def __str__(self):
         return self.name

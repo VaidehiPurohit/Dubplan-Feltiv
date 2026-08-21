@@ -315,3 +315,26 @@ class ProjectAssignmentViewSet(viewsets.ModelViewSet):
     serializer_class = ProjectAssignmentSerializer
     queryset = ProjectAssignment.objects.all()
     filterset_fields = ["user", "project"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if not user.is_authenticated:
+            return qs.none()
+        if user.is_superuser:
+            return qs
+
+        is_global_admin = user.entity and user.entity.code == "FELTIV"
+        if not is_global_admin:
+            qs = qs.filter(project__entity=user.entity)
+        return qs
+
+    def perform_create(self, serializer):
+        # Enforce that assignments can only be made within the user's entity
+        user = self.request.user
+        project = serializer.validated_data.get("project")
+        is_global_admin = user.entity and user.entity.code == "FELTIV"
+        if not is_global_admin and project and project.entity != user.entity:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError("You can only assign projects belonging to your own entity.")
+        serializer.save()
