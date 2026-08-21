@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
+import { useAuth } from '../contexts/AuthContext';
 
-// Matches the old DubPlan app's exact localStorage key for continuity, same
-// rationale as `pinned_dubplan` in `useFavorites.ts`.
-const STORAGE_KEY = 'recently_viewed_dubplan';
 const RECENTLY_VIEWED_UPDATED_EVENT = 'recently-viewed-updated';
 
 // Top 3-5 entries per the spec; 5 chosen so the sidebar section reads as
@@ -22,10 +20,10 @@ export interface RecentlyViewedItem {
 // the id.
 const ROUTE_PATTERN = /^\/(project|series)\/([^/?]+)/;
 
-function readRecentlyViewed(): RecentlyViewedItem[] {
+function readRecentlyViewed(storageKey: string): RecentlyViewedItem[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as RecentlyViewedItem[]) : [];
@@ -34,9 +32,9 @@ function readRecentlyViewed(): RecentlyViewedItem[] {
   }
 }
 
-function writeRecentlyViewed(items: RecentlyViewedItem[]) {
+function writeRecentlyViewed(storageKey: string, items: RecentlyViewedItem[]) {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  window.localStorage.setItem(storageKey, JSON.stringify(items));
   window.dispatchEvent(new Event(RECENTLY_VIEWED_UPDATED_EVENT));
 }
 
@@ -45,16 +43,16 @@ function writeRecentlyViewed(items: RecentlyViewedItem[]) {
 // `AppShell/useSearchIndex.ts`), per the spec's suggestion, since a display
 // name isn't reliably available client-side at the moment a route change
 // fires.
-function recordVisit(path: string) {
+function recordVisit(storageKey: string, path: string) {
   const match = path.match(ROUTE_PATTERN);
   if (!match) return;
   const type: RecentItemType = match[1] === 'project' ? 'project' : 'series';
   const id = match[2];
 
-  const current = readRecentlyViewed();
+  const current = readRecentlyViewed(storageKey);
   const withoutCurrent = current.filter((entry) => entry.id !== id);
   const next = [{ id, type }, ...withoutCurrent].slice(0, MAX_ENTRIES);
-  writeRecentlyViewed(next);
+  writeRecentlyViewed(storageKey, next);
 }
 
 // SSR-safe by construction (mirrors `useProjectId.ts`'s pattern): state
@@ -62,35 +60,39 @@ function recordVisit(path: string) {
 // client render matches the server-rendered HTML.
 export function useRecentlyViewed() {
   const router = useRouter();
+  const { user } = useAuth();
+  const userSuffix = user ? `_${user.entity?.code?.toLowerCase() || user.email}` : "";
+  const storageKey = `recently_viewed_dubplan${userSuffix}`;
+
   const [recentlyViewed, setRecentlyViewed] = useState<RecentlyViewedItem[]>([]);
 
   useEffect(() => {
-    setRecentlyViewed(readRecentlyViewed());
+    setRecentlyViewed(readRecentlyViewed(storageKey));
 
-    const handleExternalUpdate = () => setRecentlyViewed(readRecentlyViewed());
+    const handleExternalUpdate = () => setRecentlyViewed(readRecentlyViewed(storageKey));
     window.addEventListener(RECENTLY_VIEWED_UPDATED_EVENT, handleExternalUpdate);
     window.addEventListener('storage', handleExternalUpdate);
     return () => {
       window.removeEventListener(RECENTLY_VIEWED_UPDATED_EVENT, handleExternalUpdate);
       window.removeEventListener('storage', handleExternalUpdate);
     };
-  }, []);
+  }, [storageKey]);
 
   // Records the page the user landed on directly (a hard navigation or the
   // very first load), since `routeChangeComplete` only fires for
   // subsequent client-side navigations, never for the initial one.
   useEffect(() => {
-    recordVisit(router.asPath);
+    recordVisit(storageKey, router.asPath);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
-    const handleRouteChange = (url: string) => recordVisit(url);
+    const handleRouteChange = (url: string) => recordVisit(storageKey, url);
     router.events.on('routeChangeComplete', handleRouteChange);
     return () => {
       router.events.off('routeChangeComplete', handleRouteChange);
     };
-  }, [router.events]);
+  }, [router.events, storageKey]);
 
   return recentlyViewed;
 }

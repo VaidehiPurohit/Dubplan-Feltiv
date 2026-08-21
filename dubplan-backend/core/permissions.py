@@ -116,7 +116,7 @@ class HasProjectPermission(permissions.BasePermission):
                 except AttributeError:
                     obj_entity = None
 
-            if obj_entity and obj_entity != user.entity:
+            if not obj_entity or obj_entity != user.entity:
                 return False
 
         # Fetch role
