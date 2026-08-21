@@ -608,8 +608,8 @@ class TitleWriterAssignmentAPITestCase(TestCase):
         from core.models import ProductGroup
         self.pg_assign = ProductGroup.objects.create(code="DB_ASSIGN", name="Dubbing Group", status=1)
         self.proj = ProjectHeader.objects.create(name="Project 1", entity=self.feltiv, product_group=self.pg_assign)
-        self.series = Series.objects.create(name="Breaking Bad", project=self.proj)
-        self.series_unassigned = Series.objects.create(name="Stranger Things", project=self.proj)
+        self.series = Series.objects.create(name="Breaking Bad", project=self.proj, entity=self.feltiv)
+        self.series_unassigned = Series.objects.create(name="Stranger Things", project=self.proj, entity=self.feltiv)
         
         # Writer profile matching standard writer user's email
         self.writer_profile = Writer.objects.create(

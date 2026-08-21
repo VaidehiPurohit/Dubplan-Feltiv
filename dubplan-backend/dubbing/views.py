@@ -32,8 +32,6 @@ class SecuredModelViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return qs.none()
-        if user.is_superuser:
-            return qs
 
         # Tenant isolation
         model = self.queryset.model if self.queryset is not None else None

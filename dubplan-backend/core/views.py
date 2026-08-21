@@ -48,8 +48,6 @@ class ProjectHeaderViewSet(SecuredCoreModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return ProjectHeader.objects.none()
-        if user.is_superuser:
-            return ProjectHeader.objects.all().order_by("-created")
 
         # Tenant isolation
         qs = ProjectHeader.objects.filter(entity=user.entity) if user.entity else ProjectHeader.objects.none()
@@ -73,8 +71,6 @@ class JobHeaderViewSet(SecuredCoreModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return JobHeader.objects.none()
-        if user.is_superuser:
-            return JobHeader.objects.all().order_by("-created")
 
         # Tenant isolation
         qs = JobHeader.objects.filter(entity=user.entity) if user.entity else JobHeader.objects.none()
@@ -113,8 +109,6 @@ class JobDetailViewSet(SecuredCoreModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return JobDetail.objects.none()
-        if user.is_superuser:
-            return JobDetail.objects.all().order_by("-created")
 
         # Tenant isolation
         qs = JobDetail.objects.filter(entity=user.entity) if user.entity else JobDetail.objects.none()
@@ -138,8 +132,6 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return JobAsset.objects.none()
-        if user.is_superuser:
-            return JobAsset.objects.all().order_by("-created")
 
         # Tenant isolation
         qs = JobAsset.objects.filter(entity=user.entity) if user.entity else JobAsset.objects.none()
@@ -304,8 +296,6 @@ class JobFlowStatusViewSet(SecuredCoreModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return JobFlowStatus.objects.none()
-        if user.is_superuser:
-            return JobFlowStatus.objects.all().order_by("-created")
 
         # Tenant isolation
         qs = JobFlowStatus.objects.filter(entity=user.entity) if user.entity else JobFlowStatus.objects.none()
@@ -332,8 +322,6 @@ class ProjectAssignmentViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return qs.none()
-        if user.is_superuser:
-            return qs
 
         qs = qs.filter(project__entity=user.entity)
         return qs

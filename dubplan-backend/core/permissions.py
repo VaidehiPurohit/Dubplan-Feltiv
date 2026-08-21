@@ -17,10 +17,6 @@ class HasProjectPermission(permissions.BasePermission):
         if not user.is_authenticated:
             return False
 
-        # Superuser always allowed
-        if user.is_superuser:
-            return True
-
         role_code = _get_role_code(user)
 
         if not role_code:
@@ -47,9 +43,6 @@ class HasProjectPermission(permissions.BasePermission):
         user = request.user
         if not user.is_authenticated:
             return False
-
-        if user.is_superuser:
-            return True
 
         # Resolve entity / tenant isolation
         # Ensure the object belongs to the user's entity
