@@ -498,9 +498,20 @@ export default function UsersPage() {
             <Input placeholder="Last Name" />
           </Form.Item>
 
-          {/* Entity picker: always hidden in product UI (auto-stamps their own entity) */}
-          <Form.Item name="entity_id" hidden initialValue={currentUser?.entity}>
-            <Input />
+          {/* Entity picker: locked and read-only to clearly communicate organisation assignment */}
+          <Form.Item
+            name="entity_id"
+            label="Organisation / Tenant"
+            rules={[{ required: true }]}
+            initialValue={currentUser?.entity}
+          >
+            <Select disabled value={currentUser?.entity}>
+              {currentUser?.entity && (
+                <Select.Option key={currentUser.entity} value={currentUser.entity}>
+                  {currentUser.entity_name || 'Organisation'} 🔒
+                </Select.Option>
+              )}
+            </Select>
           </Form.Item>
 
           <Form.Item
