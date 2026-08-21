@@ -198,6 +198,8 @@ class JobAssetViewSet(viewsets.ModelViewSet):
 
         advance_stage(asset, "C001", status="initiated", remarks="AI parse triggered")
         try:
+            print("Asset ID:", asset.source_scripts_asset_id)
+            print("Asset Link:", asset.source_scripts_link)
             with local_file_context(asset.source_scripts_asset_id) as local_path:
                 result = parse_script(
                     file_path=local_path,
