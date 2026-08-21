@@ -25,6 +25,8 @@ import {
   StarOutlined,
   ClockCircleOutlined,
   IdcardOutlined,
+  MenuUnfoldOutlined,
+  MenuFoldOutlined,
 } from '@ant-design/icons';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
@@ -86,6 +88,7 @@ interface AppShellProps {
 
 const AppShell = ({ children }: AppShellProps) => {
   const router = useRouter();
+  const [collapsed, setCollapsed] = useState(false);
   const { favorites, isFavorite, toggleFavorite } = useFavorites();
   const recentlyViewed = useRecentlyViewed();
   const { items: searchItems } = useSearchIndex();
@@ -199,6 +202,12 @@ const AppShell = ({ children }: AppShellProps) => {
         width={240}
         theme="dark"
         className="bg-sidebar"
+        breakpoint="lg"
+        collapsedWidth={0}
+        collapsible
+        collapsed={collapsed}
+        onCollapse={(value) => setCollapsed(value)}
+        trigger={null}
         style={{
           height: '100vh',
           position: 'fixed',
@@ -340,8 +349,16 @@ const AppShell = ({ children }: AppShellProps) => {
         )}
       </Sider>
 
-      <AntdLayout style={{ marginLeft: 240, minHeight: '100vh' }}>
-        <Header style={{ background: 'transparent', padding: '0 24px', height: 0, minHeight: 0 }} />
+      <AntdLayout style={{ marginLeft: collapsed ? 0 : 240, minHeight: '100vh', transition: 'margin-left 0.2s' }}>
+        <Header style={{ background: 'transparent', padding: '16px 24px', height: 'auto', display: 'flex', alignItems: 'center' }} className="lg:hidden">
+          <Button
+            type="text"
+            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            onClick={() => setCollapsed(!collapsed)}
+            className="dark:text-white"
+            style={{ fontSize: '16px' }}
+          />
+        </Header>
         <Content className="main-content-wrapper">
           <div className="main-content">{mainContent}</div>
         </Content>
