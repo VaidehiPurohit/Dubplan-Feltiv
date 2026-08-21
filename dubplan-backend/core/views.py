@@ -198,14 +198,12 @@ class JobAssetViewSet(viewsets.ModelViewSet):
 
         advance_stage(asset, "C001", status="initiated", remarks="AI parse triggered")
         try:
-            print("Asset ID:", asset.source_scripts_asset_id)
-            print("Asset Link:", asset.source_scripts_link)
-            with local_file_context(asset.source_scripts_asset_id) as local_path:
-                result = parse_script(
-                    file_path=local_path,
-                    job_asset_id=str(asset.id),
-                    provider=provider,
-                )
+            file_path_to_parse = asset.source_scripts_link or asset.source_scripts_asset_id
+            result = parse_script(
+                file_path=file_path_to_parse,
+                job_asset_id=str(asset.id),
+                provider=provider,
+            )
         except Exception as exc:
             asset.delivery_scripts_status = "E"
             asset.error_log = {"stage": "C001", "message": str(exc)}

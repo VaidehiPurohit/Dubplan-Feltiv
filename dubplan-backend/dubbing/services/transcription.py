@@ -158,12 +158,12 @@ def run_transcription_job(job_asset_id: str):
     asset = save_pasted_text(asset, full_transcript)
     advance_stage(asset, "C001", status="initiated", remarks="Transcription complete, AI parse triggered")
     try:
-        with local_file_context(asset.source_scripts_asset_id) as script_path:
-            result = parse_script(
-                file_path=script_path,
-                job_asset_id=str(asset.id),
-                provider="gemini",
-            )
+        file_path_to_parse = asset.source_scripts_link or asset.source_scripts_asset_id
+        result = parse_script(
+            file_path=file_path_to_parse,
+            job_asset_id=str(asset.id),
+            provider="gemini",
+        )
     except Exception as exc:
         asset.delivery_scripts_status = "E"
         asset.error_log = {"stage": "C001", "message": str(exc)}
