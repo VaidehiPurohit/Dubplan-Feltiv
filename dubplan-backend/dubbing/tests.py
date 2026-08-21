@@ -109,7 +109,7 @@ class SeriesCRUDAndWorkflowTestCase(TestCase):
         feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
 
         # Create series, episode, project header, job header, job episode map
-        series = Series.objects.create(name="Narcos Deletion Test", source_language=self.en, status=1)
+        series = Series.objects.create(name="Narcos Deletion Test", source_language=self.en, status=1, entity=feltiv)
         dl_es = SeriesDubLanguage.objects.create(series=series, language=self.es)
         episode = Episode.objects.create(series=series, episode_number=1, title="Pilot", status=1)
 

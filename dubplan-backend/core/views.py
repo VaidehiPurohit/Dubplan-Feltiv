@@ -24,8 +24,23 @@ from rest_framework.exceptions import ValidationError
 from .permissions import HasProjectPermission
 
 
-class ProjectHeaderViewSet(viewsets.ModelViewSet):
+class SecuredCoreModelViewSet(viewsets.ModelViewSet):
     permission_classes = [HasProjectPermission]
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        model = self.queryset.model if (self.queryset is not None and hasattr(self.queryset, "model")) else None
+        if not model and hasattr(self, "serializer_class") and self.serializer_class:
+            model = self.serializer_class.Meta.model
+        if model:
+            has_entity_field = any(f.name == "entity" for f in model._meta.fields)
+            if has_entity_field and user.is_authenticated and user.entity:
+                serializer.save(entity=user.entity)
+                return
+        serializer.save()
+
+
+class ProjectHeaderViewSet(SecuredCoreModelViewSet):
     serializer_class = ProjectHeaderSerializer
     filterset_fields = ["project_status", "product_group"]
 
@@ -50,8 +65,7 @@ class ProjectHeaderViewSet(viewsets.ModelViewSet):
         return qs.order_by("-created")
 
 
-class JobHeaderViewSet(viewsets.ModelViewSet):
-    permission_classes = [HasProjectPermission]
+class JobHeaderViewSet(SecuredCoreModelViewSet):
     serializer_class = JobHeaderSerializer
     filterset_fields = ["project", "job_status"]
 
@@ -91,8 +105,7 @@ class JobHeaderViewSet(viewsets.ModelViewSet):
         return Response(job_cost_summary(job))
 
 
-class JobDetailViewSet(viewsets.ModelViewSet):
-    permission_classes = [HasProjectPermission]
+class JobDetailViewSet(SecuredCoreModelViewSet):
     serializer_class = JobDetailSerializer
     filterset_fields = ["project", "job"]
 
@@ -117,8 +130,7 @@ class JobDetailViewSet(viewsets.ModelViewSet):
         return qs.order_by("-created")
 
 
-class JobAssetViewSet(viewsets.ModelViewSet):
-    permission_classes = [HasProjectPermission]
+class JobAssetViewSet(SecuredCoreModelViewSet):
     serializer_class = JobAssetSerializer
     filterset_fields = ["project", "job", "source_scripts_status", "delivery_scripts_status"]
 
@@ -284,8 +296,7 @@ class JobAssetViewSet(viewsets.ModelViewSet):
         )
 
 
-class JobFlowStatusViewSet(viewsets.ModelViewSet):
-    permission_classes = [HasProjectPermission]
+class JobFlowStatusViewSet(SecuredCoreModelViewSet):
     serializer_class = JobFlowStatusSerializer
     filterset_fields = ["project", "job", "asset", "flow", "status"]
 

@@ -39,6 +39,9 @@ class Series(CustomTimeStampedActivatorModel):
     project = models.ForeignKey(
         ProjectHeader, on_delete=models.SET_NULL, null=True, blank=True, related_name="series"
     )
+    entity = models.ForeignKey(
+        "account.EntityMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     def __str__(self):
         return self.name
