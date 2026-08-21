@@ -24,6 +24,11 @@ def parse_script(file_path: str, job_asset_id: str, provider: str) -> dict:
         try:
             logger.info("[Python Parser] Attempt %s/%s for %s", attempt + 1, MAX_RETRIES + 1, file_path)
             print(file_path)
+            import os
+
+            print("PATH:", file_path)
+            print("EXISTS:", os.path.exists(file_path))
+            print("SIZE:", os.path.getsize(file_path))
             resp = requests.post(
                 f"{settings.PYTHON_PARSER_URL}/parse",
                 # projectId is a legacy field on python_parser's side typed
