@@ -652,13 +652,11 @@ const SeriesList = () => {
                     Master Characters
                   </Button>
                 </Link>
-                {selectedSeries.type !== 'movie' && (
-                  <Link href={`/series/${selectedSeries.id}`}>
-                    <Button type="primary" size="small" className="w-full flex-1 md:flex-initial">
-                      Manage Episodes
-                    </Button>
-                  </Link>
-                )}
+                <Link href={`/series/${selectedSeries.id}`}>
+                  <Button type="primary" size="small" className="w-full flex-1 md:flex-initial">
+                    Manage Content
+                  </Button>
+                </Link>
               </div>
             </div>
 
