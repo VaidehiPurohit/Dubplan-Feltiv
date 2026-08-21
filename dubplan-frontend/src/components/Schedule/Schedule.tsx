@@ -98,6 +98,7 @@ interface ScheduleSessionPayload extends ConflictCheckPayload {
   job: string;
   character?: string;
   notes?: string;
+  force?: boolean;
 }
 
 interface ConflictCheckResult {
@@ -236,7 +237,7 @@ const Schedule = () => {
   const studioMap = useMemo(() => new Map(studios.map((s) => [s.id, s.name])), [studios]);
   const roomMap = useMemo(() => new Map(allRooms.map((r) => [r.id, r.room_name])), [allRooms]);
 
-  const selectedRoom = useMemo(() => rooms.find((r) => r.id === roomId), [rooms, roomId]);
+  const selectedRoom = useMemo(() => allRooms.find((r) => r.id === roomId), [allRooms, roomId]);
   const selectedStudio = useMemo(() => studios.find((s) => s.id === studioId), [studios, studioId]);
 
   // Live cost preview — recomputed on every form field change
@@ -259,16 +260,21 @@ const Schedule = () => {
     selectedCastingIds.forEach((jcId: string) => {
       const casting = jobCastings.find((jc) => jc.id === jcId);
       if (casting) {
-        const rate = casting.project_rate ?? 0;
-        actorRates.push(rate);
-        actorCost += rate * durationHours;
-        if (casting.project_rate == null) {
+        let rate = casting.project_rate;
+        if (rate == null) {
+          const actorObj = actors.find((a) => a.id === casting.actor);
+          rate = actorObj?.cost_per_hour ?? null;
+        }
+        const rateNum = rate != null ? Number(rate) : 0;
+        actorRates.push(rateNum);
+        actorCost += rateNum * durationHours;
+        if (rate == null) {
           hasRate = false;
         }
       }
     });
 
-    const studioCost = selectedRoom?.hourly_cost ? selectedRoom.hourly_cost * durationHours : 0;
+    const studioCost = selectedRoom?.hourly_cost ? Number(selectedRoom.hourly_cost) * durationHours : 0;
 
     return {
       hasCharacter,
@@ -384,6 +390,27 @@ const Schedule = () => {
       return;
     }
 
+    // 1. End time strictly after start time
+    if (!values.end_time.isAfter(values.start_time)) {
+      message.error('End time must be strictly after start time.');
+      return;
+    }
+
+    // 2. Past start times for today
+    const today = dayjs().startOf('day');
+    if (values.booking_date.isSame(today, 'day') && values.start_time.isBefore(dayjs())) {
+      message.error('Cannot schedule a session starting in the past today.');
+      return;
+    }
+
+    // 3. No configured availability on a day of the week
+    const selectedDateStr = values.booking_date.format('YYYY-MM-DD');
+    const daySlot = availability.find((slot) => slot.date === selectedDateStr);
+    if (!daySlot) {
+      message.error('Selected room has no configured availability on this day of the week.');
+      return;
+    }
+
     // Extract first casting as primary
     let primaryActor: string | undefined = undefined;
     let primaryCharacter: string | undefined = undefined;
@@ -442,7 +469,7 @@ const Schedule = () => {
             okText: 'Override Booking',
             okType: 'primary',
             cancelText: 'Cancel',
-            onOk: () => scheduleSessionMutation.mutate(payload),
+            onOk: () => scheduleSessionMutation.mutate({ ...payload, force: true }),
           });
         } else {
           scheduleSessionMutation.mutate(payload);
@@ -552,7 +579,7 @@ const Schedule = () => {
       const end = dayjs(session.end_time, 'HH:mm:ss');
       durationHours = end.diff(start, 'minute') / 60;
     }
-    const studioCost = roomObj?.hourly_cost ? roomObj.hourly_cost * durationHours : 0;
+    const studioCost = roomObj?.hourly_cost ? Number(roomObj.hourly_cost) * durationHours : 0;
 
     // Resolve Actor Cost (sum over all assigned castings)
     let actorCost = 0;
@@ -560,13 +587,18 @@ const Schedule = () => {
     castingIds.forEach((jcId) => {
       const casting = jobCastings.find((jc) => jc.id === jcId);
       if (casting) {
-        const rate = casting.project_rate ?? 0;
-        actorRates.push(rate);
-        actorCost += rate * durationHours;
+        let rate = casting.project_rate;
+        if (rate == null) {
+          const actorObj = actors.find((a) => a.id === casting.actor);
+          rate = actorObj?.cost_per_hour ?? null;
+        }
+        const rateNum = rate != null ? Number(rate) : 0;
+        actorRates.push(rateNum);
+        actorCost += rateNum * durationHours;
       }
     });
 
-    const roomHourlyCost = roomObj?.hourly_cost || 0;
+    const roomHourlyCost = roomObj?.hourly_cost ? Number(roomObj.hourly_cost) : 0;
 
     return {
       roomName: roomObj?.room_name || 'Unassigned Room',

@@ -476,6 +476,24 @@ class StudioBookingViewSet(SecuredModelViewSet):
         room = m.StudioRoom.objects.get(pk=data["room"])
         actor = m.Actor.objects.get(pk=data["actor"]) if data.get("actor") else None
         
+        booking_date = dt.date.fromisoformat(data["booking_date"])
+        start_time = dt.time.fromisoformat(data["start_time"])
+        end_time = dt.time.fromisoformat(data["end_time"])
+
+        # Core Validations
+        if booking_date < dt.date.today():
+            raise ValidationError({"booking_date": "Cannot schedule a session in the past."})
+        if end_time <= start_time:
+            raise ValidationError({"end_time": "End time must be strictly after start time."})
+        if booking_date == dt.date.today() and start_time < dt.datetime.now().time():
+            raise ValidationError({"start_time": "Cannot schedule a session starting in the past today."})
+            
+        DAY_CODES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        day_code = DAY_CODES[booking_date.weekday()]
+        windows = m.RoomAvailability.objects.filter(room=room, day_of_week=day_code, status=1)
+        if not windows.exists():
+            raise ValidationError({"booking_date": f"Room {room.room_name} has no configured availability on {day_code}."})
+
         # Resolve exclude_booking_id from session_id if editing
         exclude_booking_id = None
         session_id = data.get("session_id")
@@ -495,9 +513,9 @@ class StudioBookingViewSet(SecuredModelViewSet):
 
         conflicts = check_conflicts(
             room,
-            dt.date.fromisoformat(data["booking_date"]),
-            dt.time.fromisoformat(data["start_time"]),
-            dt.time.fromisoformat(data["end_time"]),
+            booking_date,
+            start_time,
+            end_time,
             actor=actor,
             exclude_booking_id=exclude_booking_id,
         )
@@ -505,7 +523,7 @@ class StudioBookingViewSet(SecuredModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="schedule-session")
     def schedule_session_view(self, request):
-        """POST {room, job, booking_date, start_time, end_time, actor?, character?, notes?, session_id?}"""
+        """POST {room, job, booking_date, start_time, end_time, actor?, character?, notes?, session_id?, force?}"""
         data = request.data
         room = m.StudioRoom.objects.get(pk=data["room"])
         job = JobHeader.objects.get(pk=data["job"])
@@ -516,7 +534,53 @@ class StudioBookingViewSet(SecuredModelViewSet):
         end_time = dt.time.fromisoformat(data["end_time"])
         notes = data.get("notes")
 
+        # 1. Past dates check
+        if booking_date < dt.date.today():
+            raise ValidationError({"booking_date": "Cannot schedule a session in the past."})
+        # 2. End time chronology check
+        if end_time <= start_time:
+            raise ValidationError({"end_time": "End time must be strictly after start time."})
+        # 3. Past start times check
+        if booking_date == dt.date.today() and start_time < dt.datetime.now().time():
+            raise ValidationError({"start_time": "Cannot schedule a session starting in the past today."})
+            
+        # 4. Room availability check
+        DAY_CODES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        day_code = DAY_CODES[booking_date.weekday()]
+        windows = m.RoomAvailability.objects.filter(room=room, day_of_week=day_code, status=1)
+        if not windows.exists():
+            raise ValidationError({"booking_date": f"Room {room.room_name} has no configured availability on {day_code}."})
+
         session_id = data.get("session_id")
+        
+        # 5. Overlapping / operating hours conflict validations (Overridable via force=True)
+        exclude_booking_id = None
+        if session_id:
+            try:
+                session = m.RecordingSession.objects.get(pk=session_id)
+                booking = m.StudioBooking.objects.filter(
+                    job=session.job,
+                    booking_date=session.scheduled_date,
+                    start_time=session.start_time,
+                    end_time=session.end_time,
+                ).first()
+                if booking:
+                    exclude_booking_id = booking.pk
+            except m.RecordingSession.DoesNotExist:
+                pass
+
+        force = data.get("force", False)
+        conflicts = check_conflicts(
+            room,
+            booking_date,
+            start_time,
+            end_time,
+            actor=actor,
+            exclude_booking_id=exclude_booking_id,
+        )
+        if conflicts and not force:
+            raise ValidationError({"conflicts": conflicts})
+
         if session_id:
             # UPDATE FLOW (EDITS AN EXISTING SESSION)
             session = m.RecordingSession.objects.get(pk=session_id)
