@@ -262,17 +262,17 @@ const CastingCharacterRow = ({
 
       {/* COMPACT INLINE SUGGESTION CARD (pre-fills form input on click) */}
       {canManageProjects && showSuggestionHint && (
-        <div className="bg-amber-50/40 border border-amber-100 rounded p-2 text-xs flex justify-between items-center gap-3.5 mb-2">
+        <div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded p-2.5 text-xs flex justify-between items-center gap-3.5 mb-2.5 shadow-xs">
           <div className="min-w-0 flex-1">
-            <span className="text-[10px] text-amber-600 font-bold uppercase block tracking-wider mb-0.5">Suggestion Available</span>
-            <span className="text-gray-700">
-              Actor: <Text strong className="text-gray-900 text-xs">{suggestion?.suggested_actor_name ?? 'Unknown actor'}</Text>
+            <span className="text-[10px] text-amber-700 dark:text-amber-400 font-extrabold uppercase block tracking-wider mb-0.5">Suggestion Available</span>
+            <span className="text-gray-800 dark:text-gray-300 font-medium">
+              Actor: <span className="text-gray-950 dark:text-gray-100 text-xs font-bold">{suggestion?.suggested_actor_name ?? 'Unknown actor'}</span>
               {formatReason(suggestion?.reason ?? '') && ` — ${formatReason(suggestion!.reason)}`}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <ActorWarningTag warning={suggestion?.suggested_actor_warning} />
-            <Button size="small" type="dashed" className="text-xs bg-white hover:border-amber-400 !h-7 px-2" onClick={handleApplySuggestion}>
+            <Button size="small" type="dashed" className="text-xs bg-white dark:bg-zinc-800 text-gray-800 dark:text-gray-200 border border-gray-300 dark:border-zinc-700 hover:border-amber-400 dark:hover:border-amber-500 !h-7 px-2" onClick={handleApplySuggestion}>
               Apply Suggestion
             </Button>
           </div>

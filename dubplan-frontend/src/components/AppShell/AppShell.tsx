@@ -14,6 +14,7 @@ import {
   Typography,
   Button,
   Spin,
+  Tooltip,
 } from 'antd';
 import {
   ProjectOutlined,
@@ -27,9 +28,12 @@ import {
   IdcardOutlined,
   MenuUnfoldOutlined,
   MenuFoldOutlined,
+  SunOutlined,
+  MoonOutlined,
 } from '@ant-design/icons';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
+import { useTheme } from 'next-themes';
 import { ReactNode, useState, useEffect, useMemo } from 'react';
 import type { MenuInfo } from 'rc-menu/lib/interface';
 import GlobalSearch from './GlobalSearch';
@@ -45,15 +49,15 @@ const { Text } = Typography;
 // ─── Static styles ────────────────────────────────────────────────────────────
 
 const sectionLabelStyle = {
-  color: 'rgba(255,255,255,0.65)',
+  color: 'rgba(255, 255, 255, 0.9)',
   fontSize: 11,
   textTransform: 'uppercase' as const,
-  letterSpacing: 0.8,
+  letterSpacing: '0.05em',
   display: 'flex',
   alignItems: 'center',
   gap: 6,
   marginBottom: 8,
-  fontWeight: 600,
+  fontWeight: 700,
 };
 
 const sectionListStyle = {
@@ -66,7 +70,7 @@ const sectionListStyle = {
 };
 
 const sectionLinkStyle = {
-  color: 'rgba(255,255,255,0.75)',
+  color: 'rgba(255, 255, 255, 0.95)',
   display: 'flex',
   alignItems: 'center',
   gap: 8,
@@ -89,6 +93,7 @@ interface AppShellProps {
 const AppShell = ({ children }: AppShellProps) => {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const { theme, setTheme, resolvedTheme } = useTheme();
   const { favorites, isFavorite, toggleFavorite } = useFavorites();
   const recentlyViewed = useRecentlyViewed();
   const { items: searchItems } = useSearchIndex();
@@ -171,14 +176,14 @@ const AppShell = ({ children }: AppShellProps) => {
 
   const formatSidebarName = (name: string) => {
     const delimiter = name.includes('—') ? '—' : name.includes('-') ? '-' : '';
-    if (!delimiter) return <span className="truncate flex-1">{name}</span>;
+    if (!delimiter) return <span className="truncate flex-1 text-slate-100 hover:text-white transition-colors">{name}</span>;
     const parts = name.split(delimiter);
     const title = parts[0].trim();
     const meta = parts.slice(1).join(delimiter).trim();
     return (
       <div className="flex flex-col min-w-0 flex-1 leading-snug text-left">
-        <span className="truncate text-xs font-semibold text-gray-100 hover:text-white transition-colors">{title}</span>
-        <span className="truncate text-[10px] text-gray-400 font-medium">{meta}</span>
+        <span className="truncate text-xs font-semibold text-slate-100 hover:text-white transition-colors">{title}</span>
+        <span className="truncate text-[10px] text-slate-400 font-medium">{meta}</span>
       </div>
     );
   };
@@ -220,17 +225,30 @@ const AppShell = ({ children }: AppShellProps) => {
         }}
       >
         {/* Brand */}
-        <div className="pt-6 pb-4 px-4 flex items-center gap-2 flex-shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-[#F0C530] flex items-center justify-center text-slate-950 font-extrabold text-sm shadow-sm transition-transform hover:scale-105">
-            DP
+        <div className="pt-6 pb-4 px-4 flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#F0C530] flex items-center justify-center text-slate-950 font-extrabold text-sm shadow-sm transition-transform hover:scale-105">
+              DP
+            </div>
+            <span className="text-white font-extrabold text-[17px] tracking-tight flex items-center gap-1">
+              DubPlan <span className="w-1.5 h-1.5 rounded-full bg-[#F0C530] inline-block animate-pulse" />
+            </span>
           </div>
-          <span className="text-white font-extrabold text-[17px] tracking-tight flex items-center gap-1">
-            DubPlan <span className="w-1.5 h-1.5 rounded-full bg-[#F0C530] inline-block animate-pulse" />
-          </span>
+
+          <Tooltip title={resolvedTheme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'} placement="right">
+            <Button
+              type="text"
+              size="small"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              style={{ color: 'rgba(255,255,255,0.7)' }}
+              className="hover:!text-white hover:bg-white/5 rounded-full flex items-center justify-center w-8 h-8 transition-all p-0 border-none"
+              icon={resolvedTheme === 'dark' ? <SunOutlined className="text-yellow-500 text-[16px]" /> : <MoonOutlined className="text-amber-400 text-[16px]" />}
+            />
+          </Tooltip>
         </div>
 
         {/* Scrollable Content Container */}
-        <div className="flex-1 overflow-y-auto space-y-6 pt-2 pb-6 min-h-0">
+        <div className="flex-1 overflow-y-auto space-y-6 pt-5 pb-6 min-h-0">
           {/* Search */}
           <div className="px-4">
             <GlobalSearch />
@@ -301,7 +319,7 @@ const AppShell = ({ children }: AppShellProps) => {
                       aria-label={isFavorite(entry.id) ? 'Remove from favorites' : 'Add to favorites'}
                       onClick={() => toggleFavorite({ id: entry.id, type: entry.type, name: entry.name })}
                       style={{
-                        color: isFavorite(entry.id) ? '#fadb14' : 'rgba(255,255,255,0.3)',
+                        color: isFavorite(entry.id) ? '#fadb14' : 'rgba(255,255,255,0.6)',
                         cursor: 'pointer',
                         padding: '0 8px',
                         flexShrink: 0,
@@ -335,6 +353,7 @@ const AppShell = ({ children }: AppShellProps) => {
                 {user.role_map?.role_type?.name ?? 'Localizer'} • {user.entity_name ?? 'Organisation'}
               </span>
             </div>
+
             <Button
               type="primary"
               ghost

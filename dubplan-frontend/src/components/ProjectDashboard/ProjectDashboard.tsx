@@ -305,7 +305,7 @@ const ProjectDashboard = () => {
                   {jobEpisodeMap?.series_type === 'movie' ? '' : `Episode ${jobEpisodeMap?.episode_number ?? '—'} • `}{jobEpisodeMap?.language_name ?? '—'}
                 </span>
                 <span className="text-gray-300">|</span>
-                <span>Code: <code className="bg-gray-50 px-1 py-0.5 rounded text-xs text-gray-600">{job?.code}</code></span>
+                <span>Code: <code className="bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded text-xs font-extrabold text-amber-800 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40">{job?.code}</code></span>
                 <span className="text-gray-300">|</span>
                 <span>Assets: {assets.length}</span>
               </div>

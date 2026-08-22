@@ -566,7 +566,7 @@ const SeriesList = () => {
         ) : (
           <div className="space-y-6">
             {/* Selected Series Header with Poster */}
-            <div className="flex flex-col md:flex-row gap-5 items-start bg-slate-50/50 p-4 rounded-xl border border-gray-50">
+            <div className="flex flex-col md:flex-row gap-5 items-start bg-transparent p-4 rounded-xl border border-gray-100 dark:border-zinc-800">
               {/* Poster Image */}
               <div className="w-[100px] h-[135px] shrink-0 bg-gray-200 rounded-lg overflow-hidden border border-gray-200 flex items-center justify-center shadow-sm">
                 {selectedSeries.poster ? (
@@ -587,7 +587,7 @@ const SeriesList = () => {
               {/* Title Meta Data */}
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-bold tracking-tight text-gray-900 m-0 truncate">
+                  <h2 className="text-xl font-extrabold tracking-tight text-gray-950 dark:text-zinc-50 m-0 truncate">
                     {selectedSeries.name}
                   </h2>
                   <Tag color="purple" className="capitalize text-xs">
@@ -599,12 +599,12 @@ const SeriesList = () => {
                 </div>
 
                 {selectedSeries.description && (
-                  <Paragraph className="text-sm text-gray-600 line-clamp-2 !m-0">
+                  <Paragraph className="text-sm text-gray-800 dark:text-zinc-200 line-clamp-2 !m-0 font-medium">
                     {selectedSeries.description}
                   </Paragraph>
                 )}
 
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 pt-1">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-750 dark:text-zinc-300 pt-1 font-bold">
                   <span>
                     <strong>Genre:</strong> {selectedSeries.genre || '—'}
                   </span>
@@ -620,7 +620,7 @@ const SeriesList = () => {
 
                 {/* Dub Languages */}
                 <div className="flex flex-wrap gap-1 pt-1.5 items-center">
-                  <span className="text-xs text-gray-400 mr-1.5">Target Dub Languages:</span>
+                  <span className="text-xs text-gray-750 dark:text-zinc-300 font-bold mr-1.5">Target Dub Languages:</span>
                   {selectedSeries.dub_languages && selectedSeries.dub_languages.length > 0 ? (
                     selectedSeries.dub_languages.map((dl) => (
                       <Tag key={dl.id} color="blue" className="text-xs">
@@ -705,7 +705,7 @@ const SeriesList = () => {
                         hoverable
                         size="small"
                         title={
-                          <div className="truncate pr-4 text-sm font-semibold">
+                          <div className="truncate pr-4 text-sm font-extrabold text-gray-950 dark:text-zinc-50">
                             {selectedSeries.type === 'movie' ? `${project.language_name} Dub` : `Ep ${project.episode_number ?? '—'}: ${project.episode_title || 'Untitled'}`}
                           </div>
                         }
@@ -729,7 +729,7 @@ const SeriesList = () => {
                             {isProjFav ? (
                               <StarFilled style={{ color: '#fadb14' }} />
                             ) : (
-                              <StarOutlined className="text-gray-400 hover:text-yellow-500" />
+                              <StarOutlined className="text-gray-400 dark:text-zinc-500 hover:text-yellow-500" />
                             )}
                           </span>
                         }
@@ -738,14 +738,14 @@ const SeriesList = () => {
                       >
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs text-gray-500">Target Language:</span>
-                            <span className="text-xs font-medium text-gray-800">
+                            <span className="text-xs text-gray-700 dark:text-zinc-300 font-bold">Target Language:</span>
+                            <span className="text-xs font-extrabold text-gray-950 dark:text-zinc-100">
                               {project.language_name} ({project.language_code})
                             </span>
                           </div>
 
                           <div className="flex items-center justify-between">
-                            <span className="text-xs text-gray-500">Casting:</span>
+                            <span className="text-xs text-gray-700 dark:text-zinc-300 font-bold">Casting:</span>
                             <Tag
                               color={project.casting_initialized ? 'green' : 'default'}
                               className="!m-0 text-[10px] leading-relaxed px-1.5"

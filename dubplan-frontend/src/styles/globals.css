@@ -206,10 +206,11 @@ h1, h2, h3, h4, h5, h6 {
   gap: 6px;
 }
 
-/* Sidebar Search Input (Affix Wrapper) Custom Styles */
-.sidebar-search-input.ant-input-affix-wrapper {
-  background-color: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+/* Sidebar Search Input (Affix Wrapper) Custom Styles - ALWAYS dark/translucent to match sidebar */
+.sidebar-search-input.ant-input-affix-wrapper,
+html:not(.dark) .sidebar-search-input.ant-input-affix-wrapper {
+  background-color: rgba(0, 0, 0, 0.22) !important; /* deep integrated navy overlay */
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
   color: #ffffff !important;
   border-radius: 6px !important;
   height: 36px !important;
@@ -220,21 +221,26 @@ h1, h2, h3, h4, h5, h6 {
 
 .sidebar-search-input.ant-input-affix-wrapper:hover,
 .sidebar-search-input.ant-input-affix-wrapper-focused,
-.sidebar-search-input.ant-input-affix-wrapper:focus {
+.sidebar-search-input.ant-input-affix-wrapper:focus,
+html:not(.dark) .sidebar-search-input.ant-input-affix-wrapper:hover,
+html:not(.dark) .sidebar-search-input.ant-input-affix-wrapper-focused,
+html:not(.dark) .sidebar-search-input.ant-input-affix-wrapper:focus {
   border-color: #F0C530 !important;
-  background-color: rgba(255, 255, 255, 0.09) !important;
+  background-color: rgba(0, 0, 0, 0.3) !important; /* deep integrated navy hover/focus */
   box-shadow: 0 0 0 2px rgba(240, 197, 48, 0.15) !important;
 }
 
-.sidebar-search-input .ant-input {
+.sidebar-search-input .ant-input,
+html:not(.dark) .sidebar-search-input .ant-input {
   background-color: transparent !important;
   border: none !important;
   color: #ffffff !important;
   box-shadow: none !important;
 }
 
-.sidebar-search-input .ant-input::placeholder {
-  color: rgba(255, 255, 255, 0.45) !important;
+.sidebar-search-input .ant-input::placeholder,
+html:not(.dark) .sidebar-search-input .ant-input::placeholder {
+  color: rgba(255, 255, 255, 0.8) !important; /* extremely clear high contrast placeholder */
 }
 
 .sidebar-search-input .ant-input-clear-icon {

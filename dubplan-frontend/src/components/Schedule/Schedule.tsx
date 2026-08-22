@@ -701,21 +701,21 @@ const Schedule = () => {
                   >
                     <div className="space-y-2.5 pb-2 text-xs">
                       {/* Character <-> Actor assignments (Supports Multi-Character list!) */}
-                      <div className="bg-slate-50 p-2.5 rounded border border-gray-100/70">
-                        <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1">Recording Focus</div>
+                      <div className="bg-slate-50 dark:bg-zinc-800/40 p-2.5 rounded border border-gray-200/70 dark:border-zinc-700/50">
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 font-extrabold uppercase tracking-wider mb-1">Recording Focus</div>
                         <div className="space-y-1.5 max-h-[110px] overflow-y-auto pr-0.5">
                           {costs.castingIds.length === 0 ? (
-                            <div className="text-gray-400 italic">No casting assigned</div>
+                            <div className="text-gray-400 dark:text-gray-500 italic">No casting assigned</div>
                           ) : (
                             costs.castingIds.map((jcId) => {
                               const casting = jobCastings.find((jc) => jc.id === jcId);
                               const char = casting ? characterMap.get(casting.character) ?? '—' : '—';
                               const actor = casting ? actorMap.get(casting.actor) ?? '—' : '—';
                               return (
-                                <div key={jcId} className="flex justify-between items-center gap-2 border-b border-b-gray-200/50 pb-1 last:border-0 last:pb-0">
-                                  <span className="font-semibold text-gray-800">{char}</span>
-                                  <span className="text-gray-300 text-[10px]">↔</span>
-                                  <span className="font-semibold text-gray-800 text-right">{actor}</span>
+                                <div key={jcId} className="flex justify-between items-center gap-2 border-b border-b-gray-200/50 dark:border-b-zinc-700/30 pb-1 last:border-0 last:pb-0">
+                                  <span className="font-semibold text-gray-900 dark:text-gray-100">{char}</span>
+                                  <span className="text-gray-400 text-[10px]">↔</span>
+                                  <span className="font-semibold text-gray-900 dark:text-gray-100 text-right">{actor}</span>
                                 </div>
                               );
                             })
@@ -725,13 +725,13 @@ const Schedule = () => {
 
                       {/* Studio & Room */}
                       <div className="text-xs flex justify-between items-center flex-wrap gap-1">
-                        <span className="text-gray-400">Studio Booth:</span>
-                        <span className="font-semibold text-gray-700">{costs.studioName} — {costs.roomName}</span>
+                        <span className="text-gray-500 dark:text-gray-400">Studio Booth:</span>
+                        <span className="font-semibold text-gray-900 dark:text-gray-100">{costs.studioName} — {costs.roomName}</span>
                       </div>
 
                       {/* Notes if available */}
                       {visibleNotes && (
-                        <div className="bg-slate-50/40 p-2 rounded border border-gray-100 border-dashed text-[11px] text-gray-600">
+                        <div className="bg-slate-50/40 dark:bg-zinc-800/20 p-2 rounded border border-gray-200 dark:border-zinc-700 border-dashed text-[11px] text-gray-800 dark:text-gray-300">
                           {visibleNotes}
                         </div>
                       )}

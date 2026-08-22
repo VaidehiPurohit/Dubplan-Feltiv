@@ -30,7 +30,7 @@ const queryClient = new QueryClient({
 // reintroduced once real auth lands.
 export default function App({ Component, pageProps }: AppProps) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system">
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem={true}>
       <AntdThemeProvider>
         <ConfigProvider theme={{ token: { colorPrimary: '#F0C530' } }}>
           <QueryClientProvider client={queryClient}>
