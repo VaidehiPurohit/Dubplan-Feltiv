@@ -178,7 +178,11 @@ class EpisodeViewSet(SecuredModelViewSet):
 
 
 class JobEpisodeMapViewSet(SecuredModelViewSet):
-    queryset = m.JobEpisodeMap.objects.all()
+    queryset = m.JobEpisodeMap.objects.select_related(
+        "job",
+        "episode__series__source_language",
+        "dub_language__language",
+    )
     serializer_class = s.JobEpisodeMapSerializer
     filterset_fields = ["episode", "job"]
 
@@ -232,9 +236,9 @@ class CharacterViewSet(SecuredModelViewSet):
 
 
 class DialogueViewSet(SecuredModelViewSet):
-    queryset = m.Dialogue.objects.filter(is_deleted=False)
+    queryset = m.Dialogue.objects.filter(is_deleted=False).order_by("script_order", "line_number")
     serializer_class = s.DialogueSerializer
-    filterset_fields = ["character", "recorded"]
+    filterset_fields = ["character", "recorded", "character__job_asset"]
 
     @action(detail=True, methods=["post"])
     def record(self, request, pk=None):

@@ -45,6 +45,8 @@ async def parse_chunk(chunk_text: str, chunk_index: int, provider: str = None) -
                     {"role": "user", "content": chunk_text}
                 ],
                 response_format=ChunkParseResult,
+                temperature=0.0,
+                seed=42,
             )
             raw_response_text = str(response.choices[0].message)
             parsed_result = response.choices[0].message.parsed
@@ -61,6 +63,7 @@ async def parse_chunk(chunk_text: str, chunk_index: int, provider: str = None) -
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         response_schema=ChunkParseResult,
+                        temperature=0.0,
                     ),
                 )
                 return response.text, ChunkParseResult.model_validate_json(response.text)

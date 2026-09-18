@@ -55,7 +55,7 @@ class Language(HashIDModel, ActivatorModel):
     )
 
     language = models.CharField(max_length=100)
-    lang_code = models.CharField(max_length=10, unique=True)
+    lang_code = models.CharField(max_length=10)
     lang_type = models.CharField(max_length=10, choices=LANG_TYPE_CHOICES, null=True, blank=True)
     text = models.CharField(max_length=100, null=True, blank=True)
 

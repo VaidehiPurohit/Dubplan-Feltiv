@@ -806,5 +806,520 @@ class SafeReparseTestCase(TestCase):
         removed_line = Dialogue.objects.get(id=dialogue2_id)
         self.assertTrue(removed_line.is_deleted)
 
+    def test_timecode_materialization_and_parsing(self):
+        from dubbing.models import Character, Dialogue
+        from dubbing.services.materialize import materialize_script
+
+        process_data = {
+            "characters": [
+                {"name": "Dustin", "gender": "male", "age_range": "child", "importance": "main"}
+            ],
+            "dialogues": [
+                {"character_name": "Dustin", "text": "We found her.", "start_time": "00:00:03,200", "end_time": "00:00:05,900"}
+            ]
+        }
+        chars = materialize_script(self.asset, process_data)
+        self.assertEqual(len(chars), 1)
+        dialogue = Dialogue.objects.get(character=chars[0], content="We found her.")
+        self.assertAlmostEqual(dialogue.start_time, 3.20)
+        self.assertAlmostEqual(dialogue.end_time, 5.90)
+
+    def test_pipeline_reparse_determinism(self):
+        from dubbing.models import Character, Dialogue
+        from dubbing.services.materialize import materialize_script
+        from dubbing.services.continuity import match_characters
+
+        process_data = {
+            "characters": [
+                {"name": "Dustin", "gender": "male", "age_range": "child", "importance": "main"},
+                {"name": "Mike", "gender": "male", "age_range": "child", "importance": "main"}
+            ],
+            "dialogues": [
+                {"character_name": "Dustin", "text": "We found her.", "start_time": "00:00:03,200", "end_time": "00:00:05,900"},
+                {"character_name": "Mike", "text": "Is she okay?", "start_time": "00:00:06,100", "end_time": "00:00:08,400"},
+                {"character_name": "Dustin", "text": "I think so.", "start_time": "00:00:09,000", "end_time": "00:00:10,000"}
+            ]
+        }
+
+        # First Parse
+        chars_1 = materialize_script(self.asset, process_data)
+        matched_1 = match_characters(self.asset, chars_1)
+
+        char_ids_1 = [c.id for c in chars_1]
+        dialogues_1 = list(Dialogue.objects.filter(character__in=chars_1).order_by("line_number", "id"))
+        diag_ids_1 = [d.id for d in dialogues_1]
+        diag_contents_1 = [d.content for d in dialogues_1]
+
+        # Second Parse (reparse of identical data)
+        chars_2 = materialize_script(self.asset, process_data)
+        matched_2 = match_characters(self.asset, chars_2)
+
+        char_ids_2 = [c.id for c in chars_2]
+        dialogues_2 = list(Dialogue.objects.filter(character__in=chars_2).order_by("line_number", "id"))
+        diag_ids_2 = [d.id for d in dialogues_2]
+        diag_contents_2 = [d.content for d in dialogues_2]
+
+        # Assert perfect equality across parses
+        self.assertEqual(char_ids_1, char_ids_2)
+        self.assertEqual(diag_ids_1, diag_ids_2)
+        self.assertEqual(diag_contents_1, diag_contents_2)
+
+
+class FeltivTranscriptionIntegrationTests(TestCase):
+    def setUp(self):
+        from account.models import EntityMaster
+        from core.models import ProductGroup, ProjectHeader, JobHeader, JobAsset
+        from internal.models import Language
+
+        feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+        self.pg = ProductGroup.objects.create(code="DB_FELTIV_TEST", name="Feltiv Test Group", status=1)
+        self.ph = ProjectHeader.objects.create(name="Feltiv Proj", code="P_FELTIV", product_group=self.pg, entity=feltiv)
+        self.job = JobHeader.objects.create(name="Feltiv Job", code="J_FELTIV", project=self.ph, entity=feltiv)
+        
+        self.en, _ = Language.objects.get_or_create(lang_code="en", defaults={"language": "English", "status": 1})
+        self.asset = JobAsset.objects.create(
+            project=self.ph,
+            job=self.job,
+            entity=feltiv,
+            source_language=self.en,
+            source_media_link="https://example.com/movie.mp4"
+        )
+
+    def test_normalize_language_code(self):
+        from dubbing.services.feltiv_client import normalize_language_code
+        self.assertEqual(normalize_language_code("en"), "en-US")
+        self.assertEqual(normalize_language_code("hi"), "hi-IN")
+        self.assertEqual(normalize_language_code("en-GB"), "en-GB")
+        self.assertEqual(normalize_language_code(None), "en-US")
+
+    def test_run_transcription_job_with_feltiv_disabled(self):
+        from unittest.mock import patch
+        from dubbing.services.transcription import run_transcription_job
+        from django.test import override_settings
+
+        # When FELTIV_TRANSCRIPTION_ENABLED is False, it should use the Gemini pipeline.
+        # We patch local_file_context to raise an error so we can prove it tried to download the file.
+        with override_settings(FELTIV_TRANSCRIPTION_ENABLED=False):
+            with patch("dubbing.services.uploads.local_file_context") as mock_context:
+                mock_context.side_effect = Exception("Tried to run Gemini pipeline")
+                run_transcription_job(str(self.asset.id))
+                self.asset.refresh_from_db()
+                self.assertEqual(self.asset.delivery_scripts_status, "E")
+                self.assertIn("Tried to run Gemini pipeline", self.asset.error_log.get("message", ""))
+
+    def test_run_transcription_job_with_feltiv_enabled_success(self):
+        from unittest.mock import patch, MagicMock
+        from dubbing.services.transcription import run_transcription_job
+        from django.test import override_settings
+        import requests
+
+        with override_settings(
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TRANSCRIPTION_ENABLED=True,
+            FELTIV_TRANSCRIPTION_API_URL="https://example.com/api/transcribe?code=123"
+        ):
+            with patch("dubbing.services.feltiv_client.trigger_feltiv_transcription") as mock_trigger:
+                # Include the mapped JobAsset ID directly in the mock trigger response body
+                mock_trigger.return_value = {"batch_id": "test_batch_123", "status": "initiated", "id": "mock_feltiv_job_asset_id"}
+                
+                # Mock status poll and transcript download requests
+                with patch("dubbing.services.feltiv_client._execute_feltiv_request") as mock_execute:
+                    # Initialize test asset's feltiv_upload_asset_uuid prior to triggering
+                    self.asset.azure_data = {"feltiv_upload_asset_uuid": "feltiv_asset_xyz"}
+                    self.asset.save()
+
+                    resp_status = requests.Response()
+                    resp_status.status_code = 200
+                    resp_status.headers = {"Content-Type": "application/json"}
+                    resp_status._content = b'{"delivery_scripts_status": "C", "delivery_scripts_link": "https://example.com/transcript.json"}'
+
+                    resp_dl = requests.Response()
+                    resp_dl.status_code = 200
+                    resp_dl.headers = {"Content-Type": "application/json"}
+                    resp_dl._content = b'{"raw_text": "Walt: I am the one who knocks."}'
+
+                    def execute_side_effect(method, url, **kwargs):
+                        if "/delivery-content-file-download/" in url:
+                            return resp_dl
+                        return resp_status
+                    mock_execute.side_effect = execute_side_effect
+
+                    # Patch time.sleep, parse_script and process_parse_result so tests run instantly and succeed
+                    with patch("time.sleep") as mock_sleep:
+                        with patch("dubbing.services.parser_client.parse_script") as mock_parse:
+                            with patch("core.services.process_parse_result") as mock_proc:
+                                mock_parse.return_value = {"success": True}
+
+                                run_transcription_job(str(self.asset.id))
+                                
+                                self.asset.refresh_from_db()
+                                # Should successfully complete and enter parsing phase
+                                self.assertNotEqual(self.asset.delivery_scripts_status, "E")
+                                self.assertEqual(self.asset.process_data.get("phase"), "parsing")
+                                self.assertEqual(self.asset.process_data.get("batch_id"), "test_batch_123")
+                                self.assertEqual(self.asset.process_data.get("provider"), "feltiv")
+                                
+                                mock_trigger.assert_called_once_with(
+                                    job_project=str(self.ph.id),
+                                    job_id=str(self.job.id),
+                                    asset_id=str(self.asset.id),
+                                    video_url=f"{str(self.ph.id)}/{str(self.job.id)}/input/movie.mp4",
+                                    source_language="en-US",
+                                    feltiv_upload_asset_uuid="feltiv_asset_xyz"
+                                )
+                                mock_parse.assert_called_once()
+                                mock_proc.assert_called_once()
+
+    def test_run_transcription_job_with_feltiv_enabled_failure(self):
+        from unittest.mock import patch
+        from dubbing.services.transcription import run_transcription_job
+        from django.test import override_settings
+
+        with override_settings(
+            FELTIV_TRANSCRIPTION_ENABLED=True,
+            FELTIV_TRANSCRIPTION_API_URL="https://example.com/api/transcribe?code=123"
+        ):
+            with patch("dubbing.services.feltiv_client.trigger_feltiv_transcription") as mock_trigger:
+                mock_trigger.side_effect = Exception("External service is down")
+                
+                run_transcription_job(str(self.asset.id))
+                
+                self.asset.refresh_from_db()
+                self.assertEqual(self.asset.delivery_scripts_status, "E")
+                self.assertEqual(self.asset.process_data.get("phase"), "error")
+                self.assertIn("External service is down", self.asset.error_log.get("message", ""))
+
+    def test_upload_file_to_feltiv_success(self):
+        from unittest.mock import patch, MagicMock
+        from dubbing.services.feltiv_client import upload_file_to_feltiv
+        from django.test import override_settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        uploaded_file = SimpleUploadedFile("test_video.mp4", b"file_content", content_type="video/mp4")
+
+        with override_settings(
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TOKEN="test_token_abc"
+        ):
+            with patch("requests.post") as mock_post:
+                mock_response = MagicMock()
+                mock_response.status_code = 200
+                mock_response.json.return_value = {
+                    "status": "success",
+                    "asset_id": "feltiv_asset_xyz",
+                    "path": "projects/123/jobs/456/input/test_video.mp4"
+                }
+                mock_post.return_value = mock_response
+
+                res = upload_file_to_feltiv(uploaded_file, "proj_123", "job_456", "asset_789")
+
+                self.assertEqual(res.get("asset_id"), "feltiv_asset_xyz")
+                self.assertEqual(res.get("path"), "projects/123/jobs/456/input/test_video.mp4")
+                
+                # Check that authorization headers were sent correctly
+                mock_post.assert_called_once()
+                call_args, call_kwargs = mock_post.call_args
+                self.assertEqual(call_kwargs["headers"]["Authorization"], "Bearer test_token_abc")
+
+    def test_save_upload_with_feltiv_media_success(self):
+        from unittest.mock import patch
+        from dubbing.services.uploads import save_upload
+        from django.test import override_settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # Pre-populate Feltiv Project ID
+        self.ph.process_data = {"feltiv_project_id": "feltiv_proj_123"}
+        self.ph.save()
+        self.asset.refresh_from_db()
+
+        uploaded_file = SimpleUploadedFile("test_video.mp4", b"file_content", content_type="video/mp4")
+
+        with override_settings(
+            FELTIV_TRANSCRIPTION_ENABLED=True,
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TOKEN="test_token_abc"
+        ):
+            with patch("dubbing.services.transcription._ffprobe_duration", return_value=120.0):
+                with patch("dubbing.services.feltiv_client.upload_file_to_feltiv") as mock_upload:
+                    # In the new workflow, save_upload simply stores the file locally.
+                    # Upload is deferred to transcription.py background thread.
+                    updated_asset = save_upload(self.asset, uploaded_file, "media")
+
+                    self.assertEqual(updated_asset.source_media_file, "test_video.mp4")
+                    self.assertTrue(updated_asset.source_media_asset_id.startswith("uploads/"))
+                    self.assertTrue(updated_asset.source_media_link.startswith("http"))
+                    
+                    # Verify no upload was performed during save_upload
+                    mock_upload.assert_not_called()
+
+    def test_save_upload_with_feltiv_media_on_demand_project_creation(self):
+        from unittest.mock import patch
+        from dubbing.services.uploads import save_upload
+        from django.test import override_settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # Ensure feltiv_project_id is NOT pre-populated
+        self.ph.process_data = {}
+        self.ph.save()
+        self.asset.refresh_from_db()
+
+        uploaded_file = SimpleUploadedFile("test_video.mp4", b"file_content", content_type="video/mp4")
+
+        with override_settings(
+            FELTIV_TRANSCRIPTION_ENABLED=True,
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TOKEN="test_token_abc"
+        ):
+            with patch("dubbing.services.transcription._ffprobe_duration", return_value=120.0):
+                with patch("dubbing.services.feltiv_client.create_project_in_feltiv") as mock_create_proj:
+                    with patch("dubbing.services.feltiv_client.upload_file_to_feltiv") as mock_upload:
+                        # In the new workflow, save_upload does not create a project or upload
+                        updated_asset = save_upload(self.asset, uploaded_file, "media")
+
+                        # Verify on-demand creation and upload were NOT invoked during save_upload
+                        mock_create_proj.assert_not_called()
+                        mock_upload.assert_not_called()
+
+    def test_save_upload_with_feltiv_media_failure_graceful_fallback(self):
+        from unittest.mock import patch
+        from dubbing.services.uploads import save_upload
+        from django.test import override_settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        uploaded_file = SimpleUploadedFile("test_video.mp4", b"file_content", content_type="video/mp4")
+
+        with override_settings(
+            FELTIV_TRANSCRIPTION_ENABLED=True,
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TOKEN="test_token_abc"
+        ):
+            with patch("dubbing.services.transcription._ffprobe_duration", return_value=120.0):
+                with patch("dubbing.services.feltiv_client.upload_file_to_feltiv") as mock_upload:
+                    # In the new workflow, save_upload simply stores the file locally
+                    updated_asset = save_upload(self.asset, uploaded_file, "media")
+
+                    self.assertEqual(updated_asset.source_media_file, "test_video.mp4")
+                    # Should save to default_storage path (not Feltiv path)
+                    self.assertTrue(updated_asset.source_media_asset_id.startswith("uploads/"))
+                    self.assertTrue(updated_asset.source_media_link.startswith("http"))
+                    mock_upload.assert_not_called()
+
+    def test_create_project_in_feltiv_success(self):
+        from unittest.mock import patch, MagicMock
+        from dubbing.services.feltiv_client import create_project_in_feltiv
+        from django.test import override_settings
+        import base64
+        import json
+
+        with override_settings(
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TOKEN="test_token_abc"
+        ):
+            with patch("requests.post") as mock_post:
+                mock_response = MagicMock()
+                mock_response.status_code = 201
+                mock_response.json.return_value = {
+                    "id": "feltiv_project_123",
+                    "name": "New Project"
+                }
+                mock_post.return_value = mock_response
+
+                res = create_project_in_feltiv("New Project")
+
+                self.assertEqual(res.get("id"), "feltiv_project_123")
+                
+                # Check that authorization headers were sent correctly
+                mock_post.assert_called_once()
+                call_args, call_kwargs = mock_post.call_args
+                self.assertEqual(call_kwargs["headers"]["Authorization"], "Bearer test_token_abc")
+                self.assertEqual(call_kwargs["headers"]["Content-Type"], "application/json")
+                
+                # Verify that the body was encrypted (not passed as json, but as data)
+                self.assertNotIn("json", call_kwargs)
+                self.assertIn("data", call_kwargs)
+                
+                # Symmetrically decrypt the payload to verify the contents
+                encrypted_b64 = call_kwargs["data"]
+                encrypted_bytes = base64.b64decode(encrypted_b64)
+                
+                shared_key_b64 = "EqHtJDx500d2gScAJuP8QygiQznfI2JxZFD/ehbKHi0="
+                key_bytes = base64.b64decode(shared_key_b64)
+                
+                decrypted_bytes = bytearray(len(encrypted_bytes))
+                key_len = len(key_bytes)
+                for i, b in enumerate(encrypted_bytes):
+                    decrypted_bytes[i] = b ^ key_bytes[i % key_len]
+                
+                decrypted_payload = json.loads(decrypted_bytes.decode("utf-8"))
+                self.assertEqual(decrypted_payload["name"], f"New Project [{decrypted_payload['code']}]")
+
+    def test_encrypt_feltiv_payload_helper(self):
+        from dubbing.services.feltiv_client import _encrypt_feltiv_payload
+        import base64
+        import json
+
+        test_data = {"key": "value", "number": 123, "boolean": True}
+        encrypted_b64 = _encrypt_feltiv_payload(test_data)
+        
+        # Symmetrically decrypt and verify
+        encrypted_bytes = base64.b64decode(encrypted_b64)
+        shared_key_b64 = "EqHtJDx500d2gScAJuP8QygiQznfI2JxZFD/ehbKHi0="
+        key_bytes = base64.b64decode(shared_key_b64)
+        
+        decrypted_bytes = bytearray(len(encrypted_bytes))
+        key_len = len(key_bytes)
+        for i, b in enumerate(encrypted_bytes):
+            decrypted_bytes[i] = b ^ key_bytes[i % key_len]
+            
+        decrypted_payload = json.loads(decrypted_bytes.decode("utf-8"))
+        self.assertEqual(decrypted_payload, test_data)
+
+    def test_execute_feltiv_request_decryption(self):
+        from unittest.mock import patch, MagicMock
+        from dubbing.services.feltiv_client import _execute_feltiv_request
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        from cryptography.hazmat.backends import default_backend
+        import base64
+        import json
+        import os
+        import requests
+
+        # 1. Prepare plain-text response
+        plain_data = {"status": "decrypted_success", "items": [1, 2, 3]}
+        plain_bytes = json.dumps(plain_data).encode("utf-8")
+
+        # PKCS7 padding
+        pad_len = 16 - (len(plain_bytes) % 16)
+        padded_plain = plain_bytes + bytes([pad_len] * pad_len)
+
+        # 2. Encrypt with AES-CBC
+        shared_key_b64 = "EqHtJDx500d2gScAJuP8QygiQznfI2JxZFD/ehbKHi0="
+        key_bytes = base64.b64decode(shared_key_b64)
+        iv = os.urandom(16)
+
+        cipher = Cipher(algorithms.AES(key_bytes), modes.CBC(iv), backend=default_backend())
+        encryptor = cipher.encryptor()
+        ciphertext = encryptor.update(padded_plain) + encryptor.finalize()
+
+        # Concatenate IV and ciphertext and base64-encode
+        encrypted_bytes = iv + ciphertext
+        encrypted_b64 = base64.b64encode(encrypted_bytes).decode("utf-8")
+
+        # 3. Patch requests.get to return this encrypted response
+        with patch("requests.get") as mock_get:
+            resp_obj = requests.Response()
+            resp_obj.status_code = 200
+            resp_obj.headers = {"Content-Encoding": "aes-encrypted", "Content-Type": "application/json"}
+            resp_obj._content = encrypted_b64.encode("utf-8")
+            
+            mock_get.return_value = resp_obj
+
+            resp = _execute_feltiv_request("GET", "https://example.com/api/v1/test/")
+
+            # The response should be decrypted transparently
+            self.assertEqual(resp.json(), plain_data)
+            self.assertEqual(resp.text, json.dumps(plain_data))
+
+    def test_create_project_in_feltiv_lookup_success(self):
+        from unittest.mock import patch, MagicMock
+        from dubbing.services.feltiv_client import create_project_in_feltiv
+        from django.test import override_settings
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        from cryptography.hazmat.backends import default_backend
+        import base64
+        import json
+        import os
+        import requests
+
+        def encrypt_data(plain_data):
+            plain_bytes = json.dumps(plain_data).encode("utf-8")
+            pad_len = 16 - (len(plain_bytes) % 16)
+            padded_plain = plain_bytes + bytes([pad_len] * pad_len)
+            shared_key_b64 = "EqHtJDx500d2gScAJuP8QygiQznfI2JxZFD/ehbKHi0="
+            key_bytes = base64.b64decode(shared_key_b64)
+            iv = os.urandom(16)
+            cipher = Cipher(algorithms.AES(key_bytes), modes.CBC(iv), backend=default_backend())
+            encryptor = cipher.encryptor()
+            ciphertext = encryptor.update(padded_plain) + encryptor.finalize()
+            return base64.b64encode(iv + ciphertext).decode("utf-8")
+
+        # Mock encrypted list of product groups (using "data" key instead of "results")
+        mock_pg_encrypted = encrypt_data({
+            "success": True,
+            "data": [
+                {"id": "2G3YQ35", "code": "DB", "name": "Dubbing"}
+            ]
+        })
+
+        # Mock encrypted list of product masters (using "data" key)
+        mock_pm_encrypted = encrypt_data({
+            "success": True,
+            "data": [
+                {"id": "5X9M871", "productmaster_code": "DB-PP", "name": "Dubbing Post Prod"}
+            ]
+        })
+
+        with override_settings(
+            FELTIV_API_URL="https://example.com",
+            FELTIV_TOKEN="test_token_abc"
+        ):
+            # Patch requests methods
+            with patch("requests.get") as mock_get:
+                with patch("requests.post") as mock_post:
+                    # Configure GET mock responses
+                    pg_resp = requests.Response()
+                    pg_resp.status_code = 200
+                    pg_resp.headers = {"Content-Encoding": "aes-encrypted", "Content-Type": "application/json"}
+                    pg_resp._content = mock_pg_encrypted.encode("utf-8")
+
+                    pm_resp = requests.Response()
+                    pm_resp.status_code = 200
+                    pm_resp.headers = {"Content-Encoding": "aes-encrypted", "Content-Type": "application/json"}
+                    pm_resp._content = mock_pm_encrypted.encode("utf-8")
+
+                    # Match URL to return PG or PM
+                    def get_side_effect(url, **kwargs):
+                        if "product_master" in url:
+                            return pm_resp
+                        elif "product_group" in url:
+                            return pg_resp
+                        # Fallback for account me
+                        me_resp = requests.Response()
+                        me_resp.status_code = 404
+                        return me_resp
+
+                    mock_get.side_effect = get_side_effect
+
+                    # Configure POST mock response
+                    post_resp = MagicMock()
+                    post_resp.status_code = 201
+                    post_resp.json.return_value = {"id": "feltiv_project_123"}
+                    mock_post.return_value = post_resp
+
+                    # Run creation which triggers lookups
+                    res = create_project_in_feltiv("My Test Project", product_group_code="DB", product_code="DB-PP")
+
+                    # Verify that mock_post was called with the resolved product group and product master UUIDs!
+                    mock_post.assert_called_once()
+                    call_args, call_kwargs = mock_post.call_args
+                    
+                    # Decrypt post payload to verify fields
+                    encrypted_b64 = call_kwargs["data"]
+                    encrypted_bytes = base64.b64decode(encrypted_b64)
+                    shared_key_b64 = "EqHtJDx500d2gScAJuP8QygiQznfI2JxZFD/ehbKHi0="
+                    key_bytes = base64.b64decode(shared_key_b64)
+                    decrypted_bytes = bytearray(len(encrypted_bytes))
+                    key_len = len(key_bytes)
+                    for i, b in enumerate(encrypted_bytes):
+                        decrypted_bytes[i] = b ^ key_bytes[i % key_len]
+                    
+                    decrypted_payload = json.loads(decrypted_bytes.decode("utf-8"))
+                    
+                    # Verify resolved product group identifier is populated in the POST body, and product is omitted!
+                    self.assertEqual(decrypted_payload["product_group"], "2G3YQ35")
+                    self.assertNotIn("product", decrypted_payload)
+
+
+
 
 

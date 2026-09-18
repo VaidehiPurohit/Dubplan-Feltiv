@@ -285,7 +285,7 @@ const Schedule = () => {
       actorRates,
       total: actorCost + studioCost,
     };
-  }, [jobCastings, selectedCastingIds, watchedStart, watchedEnd, selectedRoom]);
+  }, [jobCastings, selectedCastingIds, watchedStart, watchedEnd, selectedRoom, actors]);
 
   // Live Studio Availability (updates instantly on Studio, Room or Date change)
   const liveAvailabilityDetails = useMemo(() => {

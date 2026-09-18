@@ -184,8 +184,8 @@ class Character(CustomTimeStampedModel):
     name = models.CharField(max_length=200)
     gender = models.CharField(max_length=20, null=True, blank=True)
     age_range = models.CharField(max_length=20, null=True, blank=True)
-    tone = models.CharField(max_length=100, null=True, blank=True)
-    personality = models.CharField(max_length=200, null=True, blank=True)
+    tone = models.TextField(null=True, blank=True)
+    personality = models.TextField(null=True, blank=True)
     emotional_intensity = models.CharField(max_length=50, null=True, blank=True)
     dialogue_count = models.PositiveIntegerField(default=0)
     word_count = models.PositiveIntegerField(default=0)
@@ -195,6 +195,12 @@ class Character(CustomTimeStampedModel):
     role_type = models.CharField(max_length=50, null=True, blank=True)
     is_narrator = models.BooleanField(default=False)
     has_songs = models.BooleanField(default=False)
+    
+    # AI video character profiling enrichment fields
+    appearance = models.TextField(null=True, blank=True)
+    clothing = models.TextField(null=True, blank=True)
+    video_confidence = models.FloatField(null=True, blank=True)
+    visible_in_video = models.BooleanField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["job_asset"])]
@@ -206,6 +212,7 @@ class Character(CustomTimeStampedModel):
 class Dialogue(CustomTimeStampedModel):
     character = models.ForeignKey(Character, on_delete=models.CASCADE, related_name="dialogues")
     line_number = models.PositiveIntegerField()
+    script_order = models.PositiveIntegerField(null=True, blank=True)
     content = models.TextField()
     original_text = models.TextField(null=True, blank=True)
     translated_text = models.TextField(null=True, blank=True)
@@ -214,6 +221,18 @@ class Dialogue(CustomTimeStampedModel):
     emotional_tag = models.CharField(max_length=100, null=True, blank=True)
     start_time = models.FloatField(null=True, blank=True)
     end_time = models.FloatField(null=True, blank=True)
+    transcript_text = models.TextField(null=True, blank=True)
+    mismatch_status = models.CharField(
+        max_length=50,
+        choices=[
+            ('match', 'Match'),
+            ('text_mismatch', 'Text Mismatch'),
+            ('script_omission', 'Script Omission'),
+            ('media_omission', 'Media Omission')
+        ],
+        default='match'
+    )
+    confidence = models.FloatField(null=True, blank=True)
     recorded = models.BooleanField(default=False)
     recorded_session = models.ForeignKey(
         "dubbing.RecordingSession", on_delete=models.SET_NULL, null=True, blank=True, related_name="dialogues"
@@ -221,7 +240,7 @@ class Dialogue(CustomTimeStampedModel):
     is_deleted = models.BooleanField(default=False)
 
     class Meta:
-        ordering = ["line_number"]
+        ordering = ["script_order", "line_number"]
         indexes = [models.Index(fields=["character", "line_number"])]
 
     def __str__(self):

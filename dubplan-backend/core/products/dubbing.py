@@ -82,6 +82,54 @@ class DubbingProjectView(viewsets.ViewSet):
                 "entity": user.entity,
             },
         )
+
+        # Trigger project creation in Feltiv if integration is active
+        from django.conf import settings
+        # [Pilot bypass] Simply bypass Feltiv project creation for this pilot
+        if False and getattr(settings, "FELTIV_TRANSCRIPTION_ENABLED", False):
+            if not project.process_data:
+                project.process_data = {}
+            if "feltiv_project_id" not in project.process_data:
+                import logging
+                logger = logging.getLogger(__name__)
+                create_project_in_feltiv = None
+                try:
+                    from dubbing.services.feltiv_client import create_project_in_feltiv
+                except (ImportError, AttributeError):
+                    logger.warning("Feltiv integration unavailable. Continuing with local DubPlan project creation.")
+                    print("Feltiv integration unavailable. Continuing with local DubPlan project creation.", flush=True)
+
+                if create_project_in_feltiv is not None:
+                    try:
+                        print("Creating Feltiv project", flush=True)
+                        print("product_group = TS", flush=True)
+                        print("product_code = Transcription - Video", flush=True)
+                        feltiv_proj = create_project_in_feltiv(
+                            project_name=project.name,
+                            code=project.code,
+                            product_group_code="TS",
+                            product_code="Transcription - Video",
+                            entity_hashid=str(project.entity_id) if project.entity_id else None
+                        )
+                        feltiv_proj_id = feltiv_proj.get("id") or feltiv_proj.get("project_id")
+                        
+                        # [DEBUG LOG] Print exactly as requested
+                        print("\n========== FELTIV PROJECT CREATED ==========")
+                        print("Project ID       :", feltiv_proj_id)
+                        print("Product ID       :", feltiv_proj.get("product_master") or (project.product.id if project.product else None))
+                        print("Product Group ID :", feltiv_proj.get("product_group") or (project.product_group.id if project.product_group else None))
+                        print("============================================\n", flush=True)
+
+                        if feltiv_proj_id:
+                            project.process_data["feltiv_project_id"] = feltiv_proj_id
+                            project.save(update_fields=["process_data"])
+                            # [TEMPORARY LOG]
+                            logger.info("[TEMPORARY LOG] Written into process_data['feltiv_project_id']: %s", feltiv_proj_id)
+                            print(f"[TEMPORARY LOG] Written into process_data['feltiv_project_id']: {feltiv_proj_id}", flush=True)
+                    except Exception as exc:
+                        logger.warning("[Feltiv Project] Failed to create project in Feltiv: %s. Proceeding locally.", exc)
+                        print(f"[Feltiv Project] Failed to create project in Feltiv: {exc}. Proceeding locally.", flush=True)
+
         series.project = series.project or project
         series.save(update_fields=["project"])
 
@@ -104,6 +152,8 @@ class DubbingProjectView(viewsets.ViewSet):
         asset = JobAsset.objects.create(
             project=project,
             job=job,
+            source_language_id=data.get("source_language_id"),
+            target_language_id=data.get("target_language_id") or data.get("target_language"),
             source_scripts_status="NU",
             delivery_scripts_status="P",
             entity=user.entity,

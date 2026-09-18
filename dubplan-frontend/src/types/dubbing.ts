@@ -19,6 +19,7 @@ export interface JobAsset {
   current_stage: string | null;
   error_log: Record<string, any> | null;
   script_type?: 'source' | 'dub';
+  profiling_status?: 'Pending' | 'Running' | 'Completed' | 'Failed';
 }
 
 // POST core/job_asset/{id}/upload/ (multipart: file_type, file) -> JobAsset
@@ -93,6 +94,10 @@ export interface Character {
   master_match_method: string | null;
   master_match_confidence: number | null;
   estimated_cost: number | string | null;
+  appearance?: string | null;
+  clothing?: string | null;
+  video_confidence?: number | null;
+  visible_in_video?: boolean | null;
 }
 
 export interface DialogueTranslationVersion {
@@ -108,6 +113,7 @@ export interface Dialogue {
   id: string;
   character: string;
   line_number: number;
+  script_order?: number | null;
   content: string;
   original_text: string | null;
   translated_text: string | null;
@@ -117,6 +123,8 @@ export interface Dialogue {
   recorded: boolean;
   recorded_session: string | null;
   versions?: DialogueTranslationVersion[];
+  start_time?: number | null;
+  end_time?: number | null;
 }
 
 export interface ActorWarning {

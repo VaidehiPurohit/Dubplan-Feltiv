@@ -109,21 +109,16 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
   const characterList = useMemo(() => characters ?? [], [characters]);
   const isDubScript = asset?.script_type === 'dub';
 
-  // One dialogue-list query per character, run in parallel. The backend has
-  // no "all dialogues for an asset" endpoint — only `dubbing/dialogue/
-  // ?character=<id>` — so this fans out per character the same way
-  // DialogueEditor.tsx fetches a single character's lines (same query key
-  // shape, so the caches are shared).
-  const dialogueQueries = useQueries(
-    characterList.map((character) => ({
-      queryKey: ['dialogues', character.id],
-      queryFn: (): Promise<Dialogue[]> =>
-        apiInstance.get('dubbing/dialogue/', { params: { character: character.id } }),
-      enabled: !!character.id,
-    }))
+  // Fetch all dialogues globally for the entire script asset in a single, optimized chronological API call
+  const { data: allDialoguesData, isLoading: isDialoguesLoading, isError: isDialoguesError } = useQuery(
+    ['dialogues-all', assetId],
+    (): Promise<Dialogue[]> =>
+      apiInstance.get('dubbing/dialogue/', { params: { character__job_asset: assetId } }),
+    {
+      enabled: !!assetId,
+    }
   );
-  const isDialoguesLoading = dialogueQueries.some((q) => q.isLoading);
-  const isDialoguesError = dialogueQueries.some((q) => q.isError);
+  const allDialogues = useMemo(() => allDialoguesData ?? [], [allDialoguesData]);
 
   const [mediaChangedWarning, setMediaChangedWarning] = useState(false);
 
@@ -139,6 +134,7 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
     {
       onSuccess: () => {
         message.success('Media uploaded');
+        queryClient.invalidateQueries(['dialogues']);
         queryClient.invalidateQueries(['job-asset-detail', assetId]);
         queryClient.invalidateQueries(['project-dashboard']);
         setMediaChangedWarning(true);
@@ -326,58 +322,59 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
     if (mediaRef.current) mediaRef.current.currentTime = time;
   };
 
-  // Stable string representation of dialogue queries data to trigger recomputations in `mergedLines`
-  const dialoguesString = useMemo(() => {
-    return JSON.stringify(
-      dialogueQueries.map((q) => {
-        const list = (q.data as Dialogue[] | undefined) ?? [];
-        return list.map((d) => [d.id, d.content, d.character, d.is_song, d.emotional_tag]);
-      })
-    );
-  }, [dialogueQueries]);
-
-  // KNOWN GAP: `dubbing/dialogue/` rows don't carry start_time/end_time (no
-  // auto-timing-computation endpoint exists on the backend yet), and the
-  // materialized resource also has no cross-character ordering field (no
-  // scene_number/timestamp — that only exists on the raw, differently-shaped
-  // `process_data` blob, which this page intentionally avoids parsing).
-  //
-  // To still produce a usable synced script + timeline for this demo:
-  //  1. Ordering: round-robin the per-character line lists (character A's
-  //     line 1, character B's line 1, ... then character A's line 2, ...).
-  //     This approximates turn-taking dialogue better than "all of A's
-  //     lines, then all of B's" would, but it is a client-side heuristic,
-  //     not the real script order.
-  //  2. Timing: once video/audio duration is known, evenly distribute the
-  //     resulting line sequence across it (`index/total * duration`). This
-  //     is a rough approximation pending real per-line timing data.
+  // Maps the chronologically-ordered allDialogues stream directly, adding character display metadata.
   const mergedLines = useMemo<TimedDialogueLine[]>(() => {
-    const dialoguesByCharacter: Record<string, Dialogue[]> = {};
-    characterList.forEach((character, idx) => {
-      dialoguesByCharacter[character.id] = (dialogueQueries[idx]?.data as Dialogue[] | undefined) ?? [];
+    const rows = allDialogues as Dialogue[];
+    
+    // Create lookups to easily add character names and indices
+    const charMap = new Map(characterList.map((c, idx) => [c.id, { name: c.name, index: idx }]));
+
+    const mappedRows = rows.map((line) => {
+      const charInfo = charMap.get(line.character);
+      return {
+        ...line,
+        characterName: charInfo?.name || 'Unknown',
+        characterIndex: charInfo?.index ?? -1,
+      };
     });
 
-    const rows: Omit<TimedDialogueLine, 'startTime' | 'endTime'>[] = [];
-    const maxLen = characterList.reduce(
-      (max, character) => Math.max(max, (dialoguesByCharacter[character.id] ?? []).length),
-      0
-    );
-    for (let i = 0; i < maxLen; i += 1) {
-      characterList.forEach((character, charIdx) => {
-        const line = (dialoguesByCharacter[character.id] ?? [])[i];
-        if (line) {
-          rows.push({ ...line, characterName: character.name, characterIndex: charIdx });
-        }
-      });
-    }
+    const total = mappedRows.length;
+    return mappedRows.map((row, index) => {
+      // Use real timing from the semantic alignment engine if available, 
+      // otherwise fall back to linear chronological interpolation across media duration.
+      const startVal = row.start_time;
+      const endVal = row.end_time;
+      const hasTiming = startVal !== undefined && startVal !== null;
 
-    const total = rows.length;
-    return rows.map((row, index) => ({
-      ...row,
-      startTime: total > 0 && duration > 0 ? (index / total) * duration : 0,
-      endTime: total > 0 && duration > 0 ? ((index + 1) / total) * duration : 0,
-    }));
-  }, [characterList, duration, dialogueQueries]);
+      let startTime = 0;
+      let endTime = 0;
+
+      if (hasTiming) {
+        startTime = startVal;
+        if (endVal !== undefined && endVal !== null) {
+          endTime = endVal;
+        } else {
+          // If no end time, look at the start time of the next sequential line
+          const nextRow = mappedRows[index + 1];
+          const nextStartVal = nextRow?.start_time;
+          if (nextStartVal !== undefined && nextStartVal !== null) {
+            endTime = nextStartVal;
+          } else {
+            endTime = startVal + 2.0;
+          }
+        }
+      } else {
+        startTime = total > 0 && duration > 0 ? (index / total) * duration : 0;
+        endTime = total > 0 && duration > 0 ? ((index + 1) / total) * duration : 0;
+      }
+
+      return {
+        ...row,
+        startTime,
+        endTime,
+      };
+    });
+  }, [characterList, duration, allDialogues]);
 
   const filteredLines = useMemo(() => {
     let list = mergedLines;
@@ -392,13 +389,11 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
   }, [mergedLines, searchQuery, selectedCharacterId]);
 
   const activeLine = useMemo(() => {
-    if (!asset?.source_media_link || duration <= 0 || mergedLines.length === 0) return undefined;
-    return mergedLines.find((line, idx) =>
-      idx === mergedLines.length - 1
-        ? currentTime >= line.startTime && currentTime <= line.endTime
-        : currentTime >= line.startTime && currentTime < line.endTime
+    if (mergedLines.length === 0) return undefined;
+    return mergedLines.find((line) =>
+      currentTime >= line.startTime && currentTime < line.endTime
     );
-  }, [asset?.source_media_link, mergedLines, currentTime, duration]);
+  }, [mergedLines, currentTime]);
 
   useEffect(() => {
     if (!asset?.source_media_link) {
@@ -407,6 +402,17 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
       setMediaChangedWarning(false);
     }
   }, [asset?.source_media_link]);
+
+  // Log active dialogue details exactly once per transition
+  const lastLoggedLineId = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeLine && activeLine.id !== lastLoggedLineId.current) {
+      lastLoggedLineId.current = activeLine.id;
+      console.log(`[Review Sync] active dialogue id: ${activeLine.id} | script_order: ${activeLine.script_order} | start: ${activeLine.startTime}s | end: ${activeLine.endTime}s | currentTime: ${currentTime.toFixed(2)}s | content: "${activeLine.content}"`);
+    } else if (!activeLine && lastLoggedLineId.current !== null) {
+      lastLoggedLineId.current = null;
+    }
+  }, [activeLine, currentTime]);
 
   useEffect(() => {
     if (activeLine) {
@@ -459,7 +465,7 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
             </Text>
             {canManageProjects ? (
               <Dragger
-                accept=".mp4,.mov,.webm,.mp3,.wav"
+                accept=".mp4,.mov,.webm,.mp3,.wav,.txt,.pdf,.srt,.vtt,.docx,.doc,.rtf,.xlsx,.csv"
                 multiple={false}
                 showUploadList={false}
                 disabled={uploadMutation.isLoading}
@@ -495,7 +501,7 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
                 {/* Replace Media */}
                 {canManageProjects && (
                   <Upload
-                    accept=".mp4,.mov,.webm,.mp3,.wav"
+                    accept=".mp4,.mov,.webm,.mp3,.wav,.txt,.pdf,.srt,.vtt,.docx,.doc,.rtf,.xlsx,.csv"
                     multiple={false}
                     showUploadList={false}
                     disabled={uploadMutation.isLoading}

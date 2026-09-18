@@ -15,6 +15,7 @@ import {
   Typography,
   Input,
   Select,
+  Spin,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
@@ -27,7 +28,7 @@ import {
 } from '@ant-design/icons';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { useQuery } from 'react-query';
+import { useQuery, useQueryClient } from 'react-query';
 import { apiInstance } from '@utils';
 import { useProjectId } from '@hooks/useProjectId';
 import { useJobContext } from '@hooks/useJobContext';
@@ -69,6 +70,8 @@ const Characters = () => {
     jobEpisodeMap,
   } = useJobContext(projectId);
 
+  const queryClient = useQueryClient();
+
   const {
     data: characters,
     isLoading,
@@ -78,6 +81,25 @@ const Characters = () => {
     ['characters', assetId],
     () => apiInstance.get('dubbing/character/', { params: { job_asset: assetId } }),
     { enabled: !!assetId }
+  );
+
+  const { data: asset } = useQuery<any>(
+    ['job_asset', assetId],
+    () => apiInstance.get(`core/job_asset/${assetId}/`),
+    {
+      enabled: !!assetId,
+      refetchInterval: (data) => {
+        const status = data?.process_data?.profiling_status;
+        return status === 'in-progress' ? 3000 : false;
+      },
+      refetchIntervalInBackground: true,
+      onSuccess: (data) => {
+        const status = data?.process_data?.profiling_status;
+        if (status === 'done') {
+          queryClient.invalidateQueries('characters');
+        }
+      }
+    }
   );
 
   const { data: castings = [] } = useQuery<JobCasting[]>(
@@ -360,6 +382,11 @@ const Characters = () => {
                   <Tag color="blue" className="!m-0 text-xs font-semibold px-2 py-0.5 shrink-0">
                     {filteredCharacters.length} characters extracted
                   </Tag>
+                  {asset?.process_data?.profiling_status === 'in-progress' && (
+                    <Tag color="processing" className="!m-0 text-xs font-semibold px-2 py-0.5 shrink-0 flex items-center gap-1.5 animate-pulse">
+                      <Spin size="small" /> AI Video Profiling in progress...
+                    </Tag>
+                  )}
                 </div>
 
                 {/* View Mode Toggle (Grid/Table with Icons) */}

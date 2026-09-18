@@ -1,6 +1,8 @@
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny
 
 from .models import ProjectHeader, JobHeader, JobDetail, JobAsset, JobFlowStatus, ProjectAssignment
 from .serializers import (
@@ -18,10 +20,20 @@ from dubbing.services.parser_client import parse_script
 from dubbing.services.cost import job_cost_summary
 from dubbing.services.uploads import save_upload, save_pasted_text, local_file_context
 from dubbing.services.transcription import start_transcription_job
+from dubbing.services.cloud_providers import get_cloud_provider
 from dubbing.serializers import CharacterSerializer
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError
+import tempfile
+import os
+import uuid
+import logging
+from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
+from django.conf import settings
 from .permissions import HasProjectPermission
+
+logger = logging.getLogger(__name__)
 
 
 class SecuredCoreModelViewSet(viewsets.ModelViewSet):
@@ -153,6 +165,11 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
         Saves to local disk (MEDIA_ROOT) and updates the matching JobAsset
         fields. See dubbing/services/uploads.py.
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info("[UPLOAD] Request received. file_type=%s, asset_id=%s", request.data.get("file_type"), pk)
+        print(f"[UPLOAD] Request received. file_type={request.data.get('file_type')}, asset_id={pk}", flush=True)
+
         asset = self.get_object()
         file_type = request.data.get("file_type", "script")
         if file_type not in ("script", "media"):
@@ -161,12 +178,86 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
         if uploaded_file is None:
             raise ValidationError({"file": "No file provided."})
 
+        # Detect if it's a script format to force file_type to "script" for direct testing
+        import os
+        ext = os.path.splitext(uploaded_file.name)[1].lower()
+        is_direct_script = ext in {".txt", ".pdf", ".srt", ".vtt", ".docx", ".doc", ".rtf", ".xlsx", ".csv"}
+        if is_direct_script:
+            file_type = "script"
+
         try:
             asset = save_upload(asset, uploaded_file, file_type)
         except DjangoValidationError as exc:
             raise ValidationError({"file": exc.messages})
 
         advance_stage(asset, "U001" if file_type == "script" else "U002", status="completed")
+
+        return Response(JobAssetSerializer(asset).data, status=201)
+
+    @action(detail=True, methods=["post"], url_path="register-asset")
+    def register_asset(self, request, pk=None):
+        """
+        POST JSON: {file_type: "script"|"media", source: "gdrive"|"onedrive"|"s3"|"azure_blob"|"url", metadata: {...}}
+        Saves the cloud asset metadata to the matching JobAsset fields.
+        """
+        asset = self.get_object()
+        file_type = request.data.get("file_type", "script")
+        source = request.data.get("source")
+        metadata = request.data.get("metadata", {})
+
+        if file_type not in ("script", "media"):
+            raise ValidationError({"file_type": "Must be 'script' or 'media'."})
+
+        # Process metadata based on source
+        file_name = "Cloud Asset"
+        file_link = ""
+
+        if source == "gdrive":
+            file_name = metadata.get("name", "gdrive_file")
+            file_link = f"https://drive.google.com/open?id={metadata.get('fileId')}"
+        elif source == "onedrive":
+            file_name = metadata.get("name", "onedrive_file")
+            file_link = f"https://onedrive.live.com/view.aspx?id={metadata.get('itemId')}"
+        elif source == "s3":
+            bucket = metadata.get("bucket", "")
+            key = metadata.get("key", "")
+            region = metadata.get("region", "")
+            file_name = key.split("/")[-1] if key else "s3_file"
+            file_link = f"https://{bucket}.s3.{region}.amazonaws.com/{key}"
+        elif source == "azure_blob":
+            account = metadata.get("storageAccount", "")
+            container = metadata.get("container", "")
+            path = metadata.get("blobPath", "")
+            file_name = path.split("/")[-1] if path else "azure_blob"
+            file_link = f"https://{account}.blob.core.windows.net/{container}/{path}"
+        elif source == "url":
+            file_link = metadata.get("url", "")
+            file_name = file_link.split("/")[-1] or "public_url"
+            if "youtube.com" in file_link or "youtu.be" in file_link:
+                file_name = "YouTube Video Reference"
+
+        # Update fields on the asset
+        if file_type == "script":
+            asset.source_scripts_file = file_name
+            asset.source_scripts_link = file_link
+            asset.source_scripts_asset_id = f"cloud://{source}/{file_name}"
+            asset.source_scripts_status = "U"
+        else:
+            asset.source_media_file = file_name
+            asset.source_media_link = file_link
+            asset.source_media_asset_id = f"cloud://{source}/{file_name}"
+
+        # Save extra meta inside azure_data or process_data
+        if not asset.azure_data:
+            asset.azure_data = {}
+        asset.azure_data[f"cloud_source_{file_type}"] = {
+            "source": source,
+            "metadata": metadata
+        }
+
+        asset.save()
+        advance_stage(asset, "U001" if file_type == "script" else "U002", status="completed")
+
         return Response(JobAssetSerializer(asset).data, status=201)
 
     @action(detail=True, methods=["post"])
@@ -182,6 +273,7 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
           SSE experience but pull- instead of push-based (see plan doc's
           streaming/async UX decision).
         """
+        print("[Django core/views.py] parse() entered! JobAsset pk:", pk)
         asset = self.get_object()
         provider = request.data.get("provider") or request.data.get("ai_provider") or "gemini"
         raw_text = request.data.get("raw_text") or request.data.get("pasted_text")
@@ -191,37 +283,177 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
             # pasted text is materialized into a real file first.
             asset = save_pasted_text(asset, raw_text)
 
-        if not asset.source_scripts_asset_id and asset.source_media_asset_id:
-            start_transcription_job(asset)
+        # 1. Reset state machine (clear previous error_log, set status to Processing, and initialize process_data)
+        asset.error_log = None
+        asset.delivery_scripts_status = "IN"  # "IN" for In Progress/Initiated
+        asset.process_data = {"phase": "parsing"}
+        asset.save(update_fields=["error_log", "delivery_scripts_status", "process_data", "modified"])
+
+        # [Pilot bypass] Simply bypass Feltiv transcription/STT branch during parse so there are no conflicts
+        if False and not asset.source_scripts_asset_id and asset.source_media_asset_id:
             asset.process_data = {"phase": "transcribing", "total": 0, "clips": []}
             asset.save(update_fields=["process_data", "modified"])
+            start_transcription_job(asset)
+            print("[Django core/views.py] Started background transcription job. Returning 202 status.")
             return Response({"asset": JobAssetSerializer(asset).data, "characters": []}, status=202)
 
         if not asset.source_scripts_asset_id:
             raise ValidationError({"file": "No script uploaded or pasted for this asset yet."})
 
         advance_stage(asset, "C001", status="initiated", remarks="AI parse triggered")
+        cloud_provider = None
         try:
-            file_path_to_parse = asset.source_scripts_link or asset.source_scripts_asset_id
-            result = parse_script(
-                file_path=file_path_to_parse,
-                job_asset_id=str(asset.id),
-                provider=provider,
-            )
+            # Resolve script path
+            script_asset_id = asset.source_scripts_asset_id
+            file_path_to_parse = None
+
+            # Check if it's a cloud asset (starts with cloud://)
+            if script_asset_id and script_asset_id.startswith("cloud://"):
+                logger.info("[Parse View] Handling cloud-based script file: %s", script_asset_id)
+                cloud_data = asset.azure_data.get("cloud_source_script", {})
+                source = cloud_data.get("source")
+                metadata = cloud_data.get("metadata", {})
+                
+                cloud_provider = get_cloud_provider(source, metadata)
+                # Download to a temporary directory
+                target_dir = tempfile.mkdtemp()
+                local_path = cloud_provider.download(target_dir)
+                logger.info("[Parse View] Cloud script downloaded locally to: %s. Uploading to default storage.", local_path)
+                
+                # Upload to default_storage so that the remote parser can download it via HTTP/HTTPS URL
+                file_name = os.path.basename(local_path)
+                entity_code = asset.entity.code.lower() if (asset.entity and asset.entity.code) else "default"
+                stored_name = f"{uuid.uuid4().hex}_{file_name}"
+                relative_path = f"uploads/{entity_code}/scripts/{stored_name}"
+                
+                with open(local_path, "rb") as f:
+                    actual_path = default_storage.save(relative_path, ContentFile(f.read()))
+                
+                # Resolve full URL
+                raw_url = default_storage.url(actual_path)
+                if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                    full_url = raw_url
+                else:
+                    full_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
+                
+                # Update the asset fields so it behaves like a normal uploaded script
+                asset.source_scripts_file = file_name
+                asset.source_scripts_link = full_url
+                asset.source_scripts_asset_id = actual_path
+                asset.save(update_fields=["source_scripts_file", "source_scripts_link", "source_scripts_asset_id", "modified"])
+                
+                file_path_to_parse = full_url
+                logger.info("[Parse View] Cloud script uploaded and resolved to: %s", file_path_to_parse)
+            else:
+                # Resolve full HTTP/HTTPS URL or local path for normal scripts
+                if script_asset_id:
+                    try:
+                        # Try resolving to a local absolute path to avoid HTTP deadlock in local dev
+                        file_path_to_parse = default_storage.path(script_asset_id)
+                    except (NotImplementedError, AttributeError):
+                        # Generate full URL from asset_id using default_storage
+                        raw_url = default_storage.url(script_asset_id)
+                        print(f"[TRACE] raw_url returned by default_storage.url: {repr(raw_url)}", flush=True)
+                        if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                            file_path_to_parse = raw_url
+                        else:
+                            file_path_to_parse = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
+                        print(f"[TRACE] file_path_to_parse assigned: {repr(file_path_to_parse)}", flush=True)
+                elif asset.source_scripts_link and (asset.source_scripts_link.startswith("http://") or asset.source_scripts_link.startswith("https://")):
+                    file_path_to_parse = asset.source_scripts_link
+                else:
+                    file_path_to_parse = asset.source_scripts_link
+
+            logger.info("[Parse View] Script URL to parse: %s", file_path_to_parse)
+
+            # Resolve video path
+            video_url_to_parse = None
+            if asset.source_media_asset_id:
+                if asset.source_media_asset_id.startswith("http://") or asset.source_media_asset_id.startswith("https://"):
+                    video_url_to_parse = asset.source_media_asset_id
+                else:
+                    try:
+                        # Try resolving to local absolute path to avoid HTTP deadlock in local dev
+                        video_url_to_parse = default_storage.path(asset.source_media_asset_id)
+                    except (NotImplementedError, AttributeError):
+                        raw_url = default_storage.url(asset.source_media_asset_id)
+                        if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                            video_url_to_parse = raw_url
+                        else:
+                            video_url_to_parse = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
+            else:
+                video_url_to_parse = asset.source_media_link
+
+            logger.info("[Parse View] Video URL to parse: %s", video_url_to_parse)
+
+            try:
+                print("[Django core/views.py] parser_client called with file_path:", file_path_to_parse, "video_path:", video_url_to_parse)
+                result = parse_script(
+                    file_path=file_path_to_parse,
+                    job_asset_id=str(asset.id),
+                    provider=provider,
+                    video_path=video_url_to_parse,
+                )
+                print("[Django core/views.py] parser returned result! Keys:", list(result.keys()) if result else None)
+            except Exception as context_exc:
+                print("[Django core/views.py] parser_client with video failed. Error:", context_exc, "Retrying with video_path=None...")
+                logger.warning("[Parse View] Video-based parse failed: %s. Falling back to text-only script parse.", context_exc)
+                result = parse_script(
+                    file_path=file_path_to_parse,
+                    job_asset_id=str(asset.id),
+                    provider=provider,
+                    video_path=None,
+                )
+                print("[Django core/views.py] parser returned text-only result! Keys:", list(result.keys()) if result else None)
+
+            print("[Django core/views.py] calling process_parse_result to materialize database rows...")
+            characters = process_parse_result(asset, result)
+            print("[Django core/views.py] materialize finished! Total characters materialized:", len(characters))
+
+            # Automatically trigger AI-powered character profiling from video if media is available
+            if asset.source_media_asset_id or asset.source_media_link:
+                try:
+                    from django.db import transaction
+                    from dubbing.services.video_profiling import start_profiling_job
+                    print("[Django core/views.py] Registering background AI video profiling on transaction commit...", flush=True)
+                    transaction.on_commit(lambda: start_profiling_job(asset))
+                except Exception as profiling_exc:
+                    logger.error("[Django core/views.py] Failed to start background video profiling: %s", profiling_exc)
+                    print("[Django core/views.py] Failed to start background video profiling:", profiling_exc, flush=True)
         except Exception as exc:
+            print("[Django core/views.py] parser_client completely failed! Error:", exc)
             asset.delivery_scripts_status = "E"
             asset.error_log = {"stage": "C001", "message": str(exc)}
             asset.save(update_fields=["delivery_scripts_status", "error_log", "modified"])
             advance_stage(asset, "C001", status="failed", remarks=str(exc))
             raise
+        finally:
+            if cloud_provider:
+                cloud_provider.cleanup()
 
-        characters = process_parse_result(asset, result)
+        print("[Django core/views.py] response returned successfully.")
         return Response(
             {
                 "asset": JobAssetSerializer(asset).data,
                 "characters": CharacterSerializer(characters, many=True).data,
             }
         )
+
+    @action(detail=True, methods=["post"], url_path="profile-characters")
+    def profile_characters(self, request, pk=None):
+        """
+        POST /api/v1/core/job_asset/{id}/profile-characters/
+        Manually triggers or retries video-based AI character profiling.
+        """
+        asset = self.get_object()
+        if not asset.source_media_asset_id and not asset.source_media_link:
+            raise ValidationError({"detail": "No reference video uploaded or registered for this asset yet."})
+            
+        from dubbing.services.video_profiling import start_profiling_job
+        print(f"[Django core/views.py] Manually triggering profiling for Asset ID: {asset.id}", flush=True)
+        start_profiling_job(asset)
+        
+        return Response({"detail": "AI Video Character profiling successfully started in background."}, status=202)
 
     @action(detail=True, methods=["post"], url_path="advance-stage")
     def advance_stage_view(self, request, pk=None):
@@ -284,6 +516,8 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
                 # the per-clip status grid the old app's SSE stream drove.
                 "total": process_data.get("total"),
                 "clips": process_data.get("clips"),
+                "batch_id": process_data.get("batch_id"),
+                "feltiv_response": process_data.get("feltiv_response"),
             }
         )
 
@@ -298,7 +532,7 @@ class JobFlowStatusViewSet(SecuredCoreModelViewSet):
             return JobFlowStatus.objects.none()
 
         # Tenant isolation
-        qs = JobFlowStatus.objects.filter(entity=user.entity) if user.entity else JobFlowStatus.objects.none()
+        qs = JobFlowStatus.objects.filter(entity=user.entity).select_related("flow") if user.entity else JobFlowStatus.objects.none()
 
         try:
             role_code = user.role_map.role_type.code
@@ -334,3 +568,21 @@ class ProjectAssignmentViewSet(viewsets.ModelViewSet):
             from rest_framework.exceptions import ValidationError
             raise ValidationError("You can only assign projects belonging to your own entity.")
         serializer.save()
+
+
+class MockAssetRegisterView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        source = request.data.get("source")
+        metadata = request.data.get("metadata", {})
+        print(f"[MOCK ASSET REGISTER] Source: {source}, Metadata: {metadata}")
+        return Response(
+            {
+                "success": True,
+                "message": "Asset registered successfully (mocked)",
+                "source": source,
+                "metadata": metadata,
+            },
+            status=201,
+        )

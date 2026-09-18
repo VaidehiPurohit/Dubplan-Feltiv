@@ -203,11 +203,11 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 
-CSRF_COOKIE_SECURE = True
-SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=not DEBUG)
+SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=not DEBUG)
 
-SESSION_COOKIE_SAMESITE = "None"
-CSRF_COOKIE_SAMESITE = "None"
+SESSION_COOKIE_SAMESITE = "None" if SESSION_COOKIE_SECURE else "Lax"
+CSRF_COOKIE_SAMESITE = "None" if CSRF_COOKIE_SECURE else "Lax"
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # HTTP base URL of the existing python_parser FastAPI microservice (untouched,
@@ -216,3 +216,47 @@ PYTHON_PARSER_URL = env(
     "PYTHON_PARSER_URL",
     default="https://dev-content-analyser-file-processing.azurewebsites.net/api",
 )
+if "localhost:8000" in PYTHON_PARSER_URL or "127.0.0.1:8000" in PYTHON_PARSER_URL:
+    PYTHON_PARSER_URL = "http://localhost:8001"
+
+# Feltiv External Transcription API Settings
+FELTIV_TRANSCRIPTION_ENABLED = env.bool("FELTIV_TRANSCRIPTION_ENABLED", default=False)
+FELTIV_TRANSCRIPTION_API_URL = env(
+    "FELTIV_TRANSCRIPTION_API_URL",
+    default="",
+)
+FELTIV_API_URL = env(
+    "FELTIV_API_URL",
+    default="",
+)
+FELTIV_TOKEN = env(
+    "FELTIV_TOKEN",
+    default="",
+)
+
+# Explicit Development Server Request Logging
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "django.server": {
+            "()": "django.utils.log.ServerFormatter",
+            "format": "[{server_time}] {message}",
+            "style": "{",
+        }
+    },
+    "handlers": {
+        "django.server": {
+            "level": "INFO",
+            "class": "logging.StreamHandler",
+            "formatter": "django.server",
+        },
+    },
+    "loggers": {
+        "django.server": {
+            "handlers": ["django.server"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}

@@ -253,3 +253,94 @@ class ProjectAssignmentTestCase(TestCase):
         # Verify serialized representation returns both assigned projects
         self.assertIn("assigned_projects", response.data)
         self.assertCountEqual(response.data["assigned_projects"], [proj_a_hash, proj_b_hash])
+
+
+class CloudAssetRegisterTestCase(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+        from django.contrib.auth import get_user_model
+        from account.models import UserRoleMap, EntityMaster
+        from internal.models import RoleType
+        User = get_user_model()
+        admin_role, _ = RoleType.objects.get_or_create(code="admin", defaults={"name": "Admin", "status": 1})
+        feltiv, _ = EntityMaster.objects.get_or_create(code="FELTIV", defaults={"name": "Feltiv", "status": "active"})
+        self.admin_user = User.objects.create_user(
+            email="admin_cloud_test@dubplan.local",
+            password="password123",
+            entity=feltiv,
+            status="active"
+        )
+        UserRoleMap.objects.create(user=self.admin_user, entity=feltiv, role_type=admin_role)
+        self.client.force_authenticate(user=self.admin_user)
+
+        self.pg = ProductGroup.objects.create(code="DB_CLOUD", name="Dubbing Cloud", status=1)
+        self.ph = ProjectHeader.objects.create(name="Cloud Test Proj", code="P_CLOUD", product_group=self.pg, entity=feltiv)
+        self.job = JobHeader.objects.create(name="Cloud Test Job", code="J_CLOUD", project=self.ph, entity=feltiv)
+        self.asset = JobAsset.objects.create(project=self.ph, job=self.job, entity=feltiv)
+
+    def test_register_gdrive_script_asset(self):
+        payload = {
+            "file_type": "script",
+            "source": "gdrive",
+            "metadata": {
+                "fileId": "gdrive-file-12345",
+                "name": "Megha_Barsenge_GDrive_Script.docx",
+                "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "size": 150000
+            }
+        }
+
+        url = f"/api/v1/core/job_asset/{self.asset.id}/register-asset/"
+        response = self.client.post(url, payload, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.asset.refresh_from_db()
+
+        self.assertEqual(self.asset.source_scripts_file, "Megha_Barsenge_GDrive_Script.docx")
+        self.assertEqual(self.asset.source_scripts_link, "https://drive.google.com/open?id=gdrive-file-12345")
+        self.assertEqual(self.asset.source_scripts_asset_id, "cloud://gdrive/Megha_Barsenge_GDrive_Script.docx")
+        self.assertEqual(self.asset.source_scripts_status, "U")
+
+    def test_register_url_media_asset(self):
+        payload = {
+            "file_type": "media",
+            "source": "url",
+            "metadata": {
+                "url": "https://www.youtube.com/watch?v=abcdefgh"
+            }
+        }
+
+        url = f"/api/v1/core/job_asset/{self.asset.id}/register-asset/"
+        response = self.client.post(url, payload, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.asset.refresh_from_db()
+
+        self.assertEqual(self.asset.source_media_file, "YouTube Video Reference")
+        self.assertEqual(self.asset.source_media_link, "https://www.youtube.com/watch?v=abcdefgh")
+        self.assertEqual(self.asset.source_media_asset_id, "cloud://url/YouTube Video Reference")
+
+    def test_global_assets_register_endpoint(self):
+        payload = {
+            "source": "gdrive",
+            "metadata": {
+                "fileId": "123",
+                "name": "test.mp4"
+            }
+        }
+
+        # Test base global URL
+        url = "/api/v1/assets/register/"
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(response.data["source"], "gdrive")
+
+        # Test core prefix global URL
+        url_core = "/api/v1/core/assets/register/"
+        response_core = self.client.post(url_core, payload, format="json")
+        self.assertEqual(response_core.status_code, 201)
+        self.assertTrue(response_core.data["success"])
+        self.assertEqual(response_core.data["source"], "gdrive")
+

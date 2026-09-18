@@ -38,11 +38,6 @@ def _extract_by_ext(source, ext: str, open_mode: str = "path") -> str:
 
     elif ext == ".docx":
         buf = io.BytesIO(raw) if raw is not None else source
-        print("SOURCE TYPE:", type(source))
-        print("BUF TYPE:", type(buf))
-        print("BUF:", repr(buf))
-        print("DOCX:", docx)
-        print("DOCX FILE:", getattr(docx, "__file__", None))
         doc = docx.Document(buf)
         paragraphs_text = [para.text for para in doc.paragraphs]
         tables_text = []
@@ -65,11 +60,16 @@ def _extract_by_ext(source, ext: str, open_mode: str = "path") -> str:
 
         return f"{para_extracted}\n{table_extracted}"
     elif ext == ".pdf":
-        buf = io.BytesIO(raw) if raw is not None else source
         text = []
-        with fitz.open(stream=buf, filetype="pdf") as doc:
-            for page in doc:
-                text.append(page.get_text())
+        if raw is not None:
+            buf = io.BytesIO(raw)
+            with fitz.open(stream=buf, filetype="pdf") as doc:
+                for page in doc:
+                    text.append(page.get_text())
+        else:
+            with fitz.open(str(source)) as doc:
+                for page in doc:
+                    text.append(page.get_text())
         return "\n".join(text)
 
     elif ext == ".rtf":
@@ -159,4 +159,3 @@ def _extract_by_ext(source, ext: str, open_mode: str = "path") -> str:
 
     else:
         raise ValueError(f"Unsupported file format: {ext}")
-

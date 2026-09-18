@@ -215,6 +215,18 @@ class JobAsset(CustomTimeStampedModel):
     process_data = models.JSONField(null=True, blank=True)
     error_log = models.JSONField(null=True, blank=True)
     retry_policy = models.JSONField(null=True, blank=True)
+    
+    # AI Video character profiling background status field
+    profiling_status = models.CharField(
+        max_length=20,
+        default="Pending",
+        choices=(
+            ("Pending", "Pending"),
+            ("Running", "Running"),
+            ("Completed", "Completed"),
+            ("Failed", "Failed"),
+        )
+    )
 
     progress = models.PositiveSmallIntegerField(default=0)
     billed_data = models.FloatField(null=True, blank=True)

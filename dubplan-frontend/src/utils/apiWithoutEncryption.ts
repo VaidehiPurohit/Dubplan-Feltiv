@@ -26,15 +26,23 @@ function getCookie(name: string): string | null {
 }
 
 export async function fetchCSRFToken(): Promise<string | null> {
+  console.log('[apiWithoutEncryption Debug] fetchCSRFToken() initiated.');
   try {
-    const { data } = await apiInstanceNoEncryption.get<any>("account/csrf/");
-    const token = data?.csrfToken;
+    const url = "account/csrf/";
+    console.log('[apiWithoutEncryption Debug] Sending GET request to:', url);
+    const result = await apiInstanceNoEncryption.get<any>(url);
+    console.log('[apiWithoutEncryption Debug] Raw result returned from axios get:', result);
+    
+    // Support both direct response data (from interceptor unwrapping) and nested response data
+    const data = result?.data || result;
+    const token = data?.csrfToken || data?.csrf_token;
+    console.log('[apiWithoutEncryption Debug] Resolved CSRF Token:', token);
     if (token) {
       memoryCsrfToken = token;
     }
     return token;
   } catch (error) {
-    console.error('Failed to fetch CSRF token:', error);
+    console.error('[apiWithoutEncryption Debug] Failed to fetch CSRF token inside fetchCSRFToken():', error);
     return null;
   }
 }
@@ -50,6 +58,7 @@ const apiInstanceNoEncryption = axios.create({
 });
 
 apiInstanceNoEncryption.interceptors.request.use((config) => {
+  console.log(`[apiWithoutEncryption Debug] Request Interceptor: Outgoing ${config.method?.toUpperCase()} to ${config.url}`, config);
   config.withCredentials = true;
 
   const method = config.method?.toUpperCase();
@@ -57,6 +66,7 @@ apiInstanceNoEncryption.interceptors.request.use((config) => {
 
   if (!isSafeMethod) {
     const csrfToken = memoryCsrfToken || getCookie('csrftoken');
+    console.log('[apiWithoutEncryption Debug] Non-safe method. Appending CSRF Token:', csrfToken);
     if (csrfToken) {
       config.headers = config.headers ?? {};
       config.headers['X-CSRFToken'] = csrfToken;
@@ -64,6 +74,9 @@ apiInstanceNoEncryption.interceptors.request.use((config) => {
   }
 
   return config;
+}, (err) => {
+  console.error('[apiWithoutEncryption Debug] Request Interceptor Error:', err);
+  return Promise.reject(err);
 });
 
 // Response interceptor — unwraps `response.data` so call sites can do
@@ -71,16 +84,19 @@ apiInstanceNoEncryption.interceptors.request.use((config) => {
 // directly, matching FeltivFront's convention.
 apiInstanceNoEncryption.interceptors.response.use(
   (response) => {
+    console.log(`[apiWithoutEncryption Debug] Response Interceptor: Successful response from ${response.config?.url}`, response);
     const data = response?.data;
     if (data && typeof data === 'object') {
       const token = data.csrf_token || data.csrfToken;
       if (token && typeof token === 'string') {
         memoryCsrfToken = token;
+        console.log('[apiWithoutEncryption Debug] Response Interceptor: Saved CSRF token into memory:', token);
       }
     }
     return data;
   },
   (error) => {
+    console.error('[apiWithoutEncryption Debug] Response Interceptor Error:', error);
     if (error.code === 'ECONNABORTED') {
       return Promise.reject(error);
     }

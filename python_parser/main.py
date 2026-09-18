@@ -5,7 +5,7 @@ import os
 import os
 from dotenv import load_dotenv
 
-load_dotenv(override=True)
+load_dotenv(override=True) 
 
 print("ENV FILE LOADED")
 print("GEMINI_API_KEY =", os.getenv("GEMINI_API_KEY"))
@@ -23,6 +23,4 @@ def health_check():
 
 if __name__ == "__main__":
     import uvicorn
-    # Port 8001, not 8000 — the Django backend (dubplan-backend) also defaults
-    # to 8000, and the two run side by side during local dev.
     uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)

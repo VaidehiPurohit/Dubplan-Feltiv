@@ -13,11 +13,13 @@ import {
   Segmented,
   Skeleton,
   Space,
+  Spin,
   Tabs,
   Tag,
   Typography,
   Upload,
   message,
+  notification,
   Row,
   Col,
 } from 'antd';
@@ -36,6 +38,7 @@ import { useProjectId } from '@hooks/useProjectId';
 import { useJobContext } from '@hooks/useJobContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { ProjectShell } from '@components/ProjectShell';
+import { UploadSource } from '@components/UploadSource';
 import type {
   Character,
   JobAsset,
@@ -96,7 +99,7 @@ interface ParsedProcessData {
 }
 
 type AiProvider = 'gemini' | 'openai';
-type UploadTabKey = 'script' | 'media' | 'paste';
+type UploadTabKey = 'upload' | 'paste';
 
 const SOURCE_STATUS_LABELS: Record<JobAsset['source_scripts_status'], string> = {
   NU: 'Not Uploaded',
@@ -198,11 +201,13 @@ const Script = () => {
   } = useJobContext(projectId);
 
   // Local state
-  const [activeTab, setActiveTab] = useState<UploadTabKey>('script');
+  const [activeTab, setActiveTab] = useState<UploadTabKey>('upload');
   const [provider, setProvider] = useState<AiProvider>('gemini');
   const [pastedText, setPastedText] = useState('');
   const [polling, setPolling] = useState(false);
   const [scriptType, setScriptType] = useState<'source' | 'dub'>('source');
+
+  console.log("[Script] Component Rendering. activeTab:", activeTab, "provider:", provider, "scriptType:", scriptType, "polling:", polling);
 
   // Queries
   const {
@@ -213,7 +218,14 @@ const Script = () => {
   } = useQuery<JobAsset>(
     ['script-asset', assetId],
     () => apiInstance.get(`core/job_asset/${assetId}/`),
-    { enabled: !!assetId }
+    { 
+      enabled: !!assetId,
+      refetchInterval: (data) => {
+        // Poll every 3 seconds while video profiling is in progress
+        return data?.profiling_status === 'Running' ? 3000 : false;
+      },
+      refetchIntervalInBackground: true
+    }
   );
 
   useEffect(() => {
@@ -223,6 +235,7 @@ const Script = () => {
   }, [asset]);
 
   const invalidateAsset = () => {
+    console.log("[Script] invalidateAsset invoked. Invalidating script-asset and job-episode-maps queries...");
     queryClient.invalidateQueries(['script-asset', assetId]);
     queryClient.invalidateQueries(['job-episode-maps']);
   };
@@ -266,23 +279,33 @@ const Script = () => {
   // Mutations: parse
   const parseMutation = useMutation<ParseResponse>(
     async () => {
+      console.log("[Script] parseMutation started! Executing script_type patch...");
       // Step 1: Save script type to DB
       await apiInstance.patch(`core/job_asset/${assetId}/`, { script_type: scriptType });
+      console.log("[Script] script_type patch complete.");
 
       // Step 2: Trigger parsing
       const payload = {
         ai_provider: provider,
         ...(activeTab === 'paste' ? { pasted_text: pastedText } : {}),
       };
-      return apiInstance.post(`core/job_asset/${assetId}/parse/`, payload);
+      console.log("[Script] Sending Axios POST request to parse endpoint with payload:", payload);
+      const startTime = Date.now();
+      const res = await apiInstance.post(`core/job_asset/${assetId}/parse/`, payload);
+      console.log("[Script] Axios response received! Time elapsed:", Date.now() - startTime, "ms, Data:", res);
+      return res as any;
     },
     {
       onSuccess: (data) => {
+        console.log("[Script] parseMutation onSuccess callback triggered with data:", data);
         const processData = data.asset.process_data;
         if (isTranscribingProcessData(processData)) {
+          console.log("[Script] parseMutation onSuccess: detected transcribing. Setting polling to true.");
           setPolling(true);
+          console.log("[Script] onSuccess: Calling invalidateAsset()...");
           invalidateAsset();
         } else {
+          console.log("[Script] parseMutation onSuccess: detected completed parse.");
           const summary = data.asset.process_data?._masterRegistrySummary;
           if (summary) {
             message.success(
@@ -296,15 +319,32 @@ const Script = () => {
           } else {
             message.success(`${data.characters.length} character(s) extracted`);
           }
+          
+          // Trigger automatic background AI Video Profiling notification
+          notification.info({
+            message: 'Script parsed successfully',
+            description: 'AI Video Profiling has started in the background. Character profiles will update automatically over the next few minutes.',
+            duration: 6,
+          });
+          
+          console.log("[Script] onSuccess: Calling invalidateAsset() and invalidating characters query...");
           invalidateAsset();
           queryClient.invalidateQueries('characters');
         }
       },
       onError: (error) => {
+        console.error("[Script] parseMutation onError callback triggered. Error:", error);
         message.error(extractParseError(error));
       },
+      onSettled: (data, error) => {
+        console.log("[Script] parseMutation onSettled callback triggered. Data:", data, "Error:", error);
+      }
     }
   );
+
+  useEffect(() => {
+    console.log("[Script] parseMutation.isLoading changed to:", parseMutation.isLoading);
+  }, [parseMutation.isLoading]);
 
   const extractParseError = (error: any): string => {
     if (axios.isAxiosError(error)) {
@@ -345,6 +385,218 @@ const Script = () => {
   const hasParsedContent = isParsedProcessData(processData);
   const isTranscribing = isTranscribingProcessData(processData);
   const canReparse = asset?.source_scripts_status === 'U' && !!asset?.process_data;
+
+  const renderAIProfilingProgressCard = () => {
+    const isProfilingInProgress = asset?.process_data?.profiling_status === 'in-progress';
+    const isProfilingCompleted = asset?.process_data?.profiling_status === 'done';
+    const totalChunks = asset?.process_data?.total_chunks || 0;
+    const processedChunks = asset?.process_data?.processed_chunks || 0;
+    const percent = totalChunks > 0 ? Math.round((processedChunks / totalChunks) * 100) : 0;
+    
+    const numCharacters = parseMutation.data?.characters.length || (processData as any)?.characters?.length || 0;
+    const numDialogues = (processData as any)?.dialogues?.length || 0;
+
+    if (isProfilingInProgress) {
+      const stage = asset?.process_data?.profiling_stage || 'downloading';
+      
+      let stageLabel = "Preparing AI analysis...";
+      let isDeterminate = false;
+      
+      if (stage === 'downloading') {
+        stageLabel = "Downloading reference media...";
+      } else if (stage === 'chunking') {
+        stageLabel = "Extracting video segments...";
+      } else if (stage === 'analyzing') {
+        stageLabel = "Analyzing reference media...";
+        isDeterminate = totalChunks > 0 && processedChunks > 0;
+      } else if (stage === 'merging') {
+        stageLabel = "Merging observations and saving...";
+      }
+
+      return (
+        <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-xs mt-2 text-gray-200">
+          <span className="font-bold text-gray-200 block mb-1.5 uppercase tracking-wider text-[10px]">AI Video Profiling Status</span>
+          <div className="space-y-1 font-semibold text-gray-300 mb-2">
+            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Script uploaded</div>
+            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> CCSL parsed</div>
+            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Characters extracted ({numCharacters})</div>
+            <div className="text-amber-500 font-bold flex items-center gap-1.5 animate-pulse">
+              <LoadingOutlined /> AI video analysis in progress...
+            </div>
+          </div>
+          
+          <div className="bg-slate-900/50 p-2 border border-amber-500/10 rounded space-y-1">
+            {!isDeterminate ? (
+              <div className="flex flex-col gap-1 py-0.5">
+                <div className="flex items-center gap-1.5 font-bold text-gray-200">
+                  <LoadingOutlined className="text-amber-500 animate-spin" />
+                  <span>{stageLabel}</span>
+                </div>
+                <Progress percent={100} status="active" showInfo={false} strokeColor="#d97706" className="!m-0" />
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between font-bold text-gray-200">
+                  <span>{stageLabel}</span>
+                  <span className="font-bold text-amber-500">{processedChunks} / {totalChunks} chunks</span>
+                </div>
+                <Progress percent={percent} strokeColor="#d97706" size="small" className="!m-0" />
+              </>
+            )}
+            <Text type="secondary" className="text-[10px] block leading-normal mt-0.5 text-gray-400">
+              Character profiles will update automatically.
+            </Text>
+          </div>
+        </div>
+      );
+    }
+
+    if (isProfilingCompleted) {
+      return (
+        <div className="bg-emerald-50/20 border border-emerald-100 rounded-lg p-2.5 text-xs mt-2">
+          <span className="font-bold text-emerald-700 block mb-1.5 uppercase tracking-wider text-[10px]">✓ Asset Fully Processed</span>
+          <div className="space-y-1 font-semibold text-gray-600 mb-2">
+            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Script parsing complete</div>
+            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Character analysis complete</div>
+            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Reference media analyzed</div>
+          </div>
+          
+          <div className="bg-white p-2 rounded border border-emerald-100/50 flex items-center justify-between gap-2">
+            <div className="flex gap-4">
+              <div>
+                <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Characters</span>
+                <span className="font-extrabold text-gray-800 text-xs">{numCharacters}</span>
+              </div>
+              {numDialogues > 0 && (
+                <div>
+                  <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Dialogues</span>
+                  <span className="font-extrabold text-gray-800 text-xs">{numDialogues}</span>
+                </div>
+              )}
+            </div>
+            <Button
+              type="primary"
+              size="small"
+              className="bg-emerald-600 border-emerald-600 hover:bg-emerald-700 hover:border-emerald-700 text-[10px] font-bold px-2 py-0.5 h-auto rounded"
+              icon={<ArrowRightOutlined className="text-[9px]" />}
+              onClick={() => router.push(`/project/${projectId}/characters`)}
+            >
+              View Characters
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
+    if (hasParsedContent) {
+      return (
+        <div className="bg-slate-50/40 border border-gray-200 rounded-lg p-2.5 text-xs mt-2">
+          <span className="font-bold text-gray-700 block mb-1.5 uppercase tracking-wider text-[10px]">✓ Script Fully Processed</span>
+          <div className="space-y-1 font-semibold text-gray-600 mb-2">
+            <div className="flex items-center gap-1.5"><span className="text-green-500 font-bold">✓</span> Script parsed</div>
+            <div className="flex items-center gap-1.5"><span className="text-green-500 font-bold">✓</span> Character analysis</div>
+          </div>
+          
+          <div className="bg-white p-2 rounded border border-gray-200/50 flex items-center justify-between gap-2">
+            <div className="flex gap-4">
+              <div>
+                <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Characters</span>
+                <span className="font-extrabold text-gray-800 text-xs">{numCharacters}</span>
+              </div>
+              {numDialogues > 0 && (
+                <div>
+                  <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Dialogues</span>
+                  <span className="font-extrabold text-gray-800 text-xs">{numDialogues}</span>
+                </div>
+              )}
+            </div>
+            <Button
+              type="primary"
+              size="small"
+              className="text-[10px] font-bold px-2 py-0.5 h-auto rounded"
+              icon={<ArrowRightOutlined className="text-[9px]" />}
+              onClick={() => router.push(`/project/${projectId}/characters`)}
+            >
+              View Characters
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const getBaseName = (name: string): string => {
+    return name
+      .replace(/[#\d\-\s_]+$/g, '') // remove numbers, hashes, spaces, dashes at the end
+      .trim()
+      .toUpperCase();
+  };
+
+  const renderDuplicateAliasGroupsSummary = () => {
+    const charList = (processData as any)?.characters || [];
+    if (charList.length === 0) return null;
+
+    const charNames = charList.map((c: any) => getCharacterName(c));
+    
+    // Group by base name
+    const groups: Record<string, string[]> = {};
+    charNames.forEach((name: string) => {
+      const base = getBaseName(name);
+      if (base.length > 2) { // Skip extremely short base names to avoid false matches
+        if (!groups[base]) groups[base] = [];
+        groups[base].push(name);
+      }
+    });
+
+    // Filter groups with multiple members
+    const duplicateGroups = Object.entries(groups)
+      .filter(([_, members]) => members.length > 1)
+      .map(([base, members]) => ({ base, members }));
+
+    if (duplicateGroups.length === 0) return null;
+
+    return (
+      <div className="space-y-2.5 mt-2">
+        <Text strong className="block text-gray-700 text-[10px] uppercase tracking-wider mb-0.5 font-bold">Potential Alias Groups</Text>
+        {duplicateGroups.map((group, idx) => (
+          <Alert
+            key={idx}
+            type="warning"
+            showIcon
+            message={<span className="font-bold text-amber-900 text-xs">{group.base}</span>}
+            description={
+              <div className="space-y-1.5 mt-1 text-amber-950 font-medium">
+                <span className="text-[9px] uppercase font-bold tracking-wider text-amber-800 block">
+                  {group.members.length} related characters
+                </span>
+                <Space size={[4, 4]} wrap className="mb-2">
+                  {group.members.map((member, mIdx) => (
+                    <Tag key={mIdx} className="text-[10px] !m-0 font-bold border-amber-200 text-amber-900 bg-amber-100/30">
+                      {member}
+                    </Tag>
+                  ))}
+                </Space>
+                <div className="pt-2 border-t border-amber-200/50">
+                  <Button
+                    type="primary"
+                    size="small"
+                    className="bg-amber-700 border-amber-700 hover:bg-amber-800 hover:border-amber-800 text-[10px] font-bold px-2 py-0.5 h-auto rounded"
+                    icon={<ArrowRightOutlined className="text-[9px]" />}
+                    onClick={() => router.push(`/project/${projectId}/characters`)}
+                  >
+                    Review & Merge Characters
+                  </Button>
+                </div>
+              </div>
+            }
+            className="bg-amber-50/80 border border-amber-200 p-2.5 rounded-lg"
+          />
+        ))}
+      </div>
+    );
+  };
 
   return (
     <ProjectShell projectId={projectId} activeTab="script">
@@ -431,16 +683,31 @@ const Script = () => {
                         {SOURCE_STATUS_LABELS[asset.source_scripts_status]}
                       </Tag>
                     </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-500 font-medium">Delivery:</span>
-                      <Tag color={DELIVERY_STATUS_COLORS[asset.delivery_scripts_status]} className="!m-0 px-2 py-0.5">
-                        {DELIVERY_STATUS_LABELS[asset.delivery_scripts_status]}
-                      </Tag>
-                    </div>
-                    {hasParsedContent && (
+                    {hasParsedContent ? (
+                      <>
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-gray-500 font-medium">Script:</span>
+                          <Tag color="green" className="!m-0 px-2 py-0.5">Parsed</Tag>
+                        </div>
+                        {(asset.source_media_file || asset.source_media_link) && (
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-gray-500 font-medium">AI Analysis:</span>
+                            {asset.process_data?.profiling_status === 'in-progress' ? (
+                              <Tag color="processing" className="!m-0 px-2 py-0.5 animate-pulse">In Progress</Tag>
+                            ) : asset.process_data?.profiling_status === 'done' ? (
+                              <Tag color="success" className="!m-0 px-2 py-0.5">Completed</Tag>
+                            ) : (
+                              <Tag color="default" className="!m-0 px-2 py-0.5">Pending</Tag>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    ) : (
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-gray-500 font-medium">State:</span>
-                        <Tag color="green" className="!m-0 px-2 py-0.5">Parsed</Tag>
+                        <span className="text-gray-500 font-medium">Delivery:</span>
+                        <Tag color={DELIVERY_STATUS_COLORS[asset.delivery_scripts_status]} className="!m-0 px-2 py-0.5">
+                          {DELIVERY_STATUS_LABELS[asset.delivery_scripts_status]}
+                        </Tag>
                       </div>
                     )}
                     
@@ -507,13 +774,19 @@ const Script = () => {
                       <Button
                         type="primary"
                         block
-                        loading={parseMutation.isLoading}
-                        disabled={polling || (activeTab === 'paste' && !pastedText.trim() && asset.source_scripts_status !== 'U')}
-                        onClick={() => parseMutation.mutate()}
+                        loading={parseMutation.isLoading || polling}
+                        disabled={parseMutation.isLoading || polling || (activeTab === 'paste' && !pastedText.trim() && asset.source_scripts_status !== 'U')}
+                        onClick={() => {
+                          console.log("[Script] Parse Button clicked! Triggering parseMutation.mutate()...");
+                          parseMutation.reset(); // Instantly clear previous local mutation error state
+                          parseMutation.mutate();
+                        }}
                       >
-                        {scriptType === 'dub' 
-                          ? (canReparse ? 'Re-parse Dub Script' : 'Parse Dub Script')
-                          : (canReparse ? 'Re-parse Source' : 'Parse Source')
+                        {parseMutation.isLoading || polling
+                          ? (canReparse ? 'Reparsing...' : 'Parsing...')
+                          : scriptType === 'dub' 
+                            ? (canReparse ? 'Re-parse Dub Script' : 'Parse Dub Script')
+                            : (canReparse ? 'Re-parse Source' : 'Parse Source')
                         }
                       </Button>
 
@@ -555,7 +828,7 @@ const Script = () => {
                         </div>
                       )}
 
-                      {!polling && isTranscribing && asset.error_log?.message && (
+                      {!polling && !parseMutation.isLoading && isTranscribing && asset.error_log?.message && (
                         <Alert
                           type="error"
                           showIcon
@@ -567,11 +840,34 @@ const Script = () => {
 
                       {(parseMutation.isSuccess || hasParsedContent) && !polling && (
                         <div className="space-y-2 mt-2">
-                          {parseMutation.isSuccess && !isTranscribingProcessData(parseMutation.data?.asset.process_data) && (
+                          {/* Case A: AI Video Profiling is still running in the background */}
+                          {asset.process_data?.profiling_status === 'in-progress' && (
+                            <Alert
+                              type="info"
+                              showIcon
+                              message="Script parsed successfully"
+                              description="AI analysis is still processing in the background. Character profiles will continue updating automatically."
+                              className="text-xs"
+                            />
+                          )}
+
+                          {/* Case B: AI Video Profiling has completed successfully */}
+                          {asset.process_data?.profiling_status === 'done' && (
                             <Alert
                               type="success"
                               showIcon
-                              message={`${parseMutation.data?.characters.length ?? 0} characters extracted`}
+                              message="Asset fully processed and ready"
+                              description="Script parsing, character analysis, and reference media profiling are complete."
+                              className="text-xs"
+                            />
+                          )}
+
+                          {/* Case C: Fallback when no profiling status is present (e.g. parsed without video uploaded) */}
+                          {!asset.process_data?.profiling_status && (
+                            <Alert
+                              type="success"
+                              showIcon
+                              message="Asset fully processed and ready."
                               description={
                                 <Button
                                   type="link"
@@ -585,24 +881,9 @@ const Script = () => {
                               className="text-xs"
                             />
                           )}
-                          {!parseMutation.isSuccess && hasParsedContent && (
-                            <Alert
-                              type="success"
-                              showIcon
-                              message="Asset is parsed and ready"
-                              description={
-                                <Button
-                                  type="link"
-                                  className="!pl-0 text-xs !h-auto"
-                                  icon={<ArrowRightOutlined />}
-                                  onClick={() => router.push(`/project/${projectId}/characters`)}
-                                >
-                                  Go to Characters
-                                </Button>
-                              }
-                              className="text-xs"
-                            />
-                          )}
+
+                          {/* Render the detailed Multi-stage Progress / Complete Card */}
+                          {renderAIProfilingProgressCard()}
                         </div>
                       )}
                     </div>
@@ -620,45 +901,16 @@ const Script = () => {
                       onChange={(key) => setActiveTab(key as UploadTabKey)}
                       items={[
                         {
-                          key: 'script',
-                          label: 'Upload Script',
+                          key: 'upload',
+                          label: 'Upload Files (Script/Media)',
                           children: (
-                            <Upload.Dragger
-                              accept={SCRIPT_EXTENSIONS.join(',')}
-                              multiple={false}
-                              showUploadList={{ showRemoveIcon: false }}
-                              customRequest={makeCustomRequest('script')}
+                            <UploadSource
+                              type="script"
+                              accept={[...SCRIPT_EXTENSIONS, ...MEDIA_EXTENSIONS].join(',')}
+                              assetId={assetId as string}
+                              onSuccess={invalidateAsset}
                               disabled={uploadMutation.isLoading}
-                            >
-                              <p className="ant-upload-drag-icon !mb-2">
-                                <InboxOutlined className="text-3xl" />
-                              </p>
-                              <p className="ant-upload-text text-sm">Click or drag a script file to upload</p>
-                              <p className="ant-upload-hint text-xs">
-                                Supports {SCRIPT_EXTENSIONS.join(', ')}
-                              </p>
-                            </Upload.Dragger>
-                          ),
-                        },
-                        {
-                          key: 'media',
-                          label: 'Upload Reference Media',
-                          children: (
-                            <Upload.Dragger
-                              accept={MEDIA_EXTENSIONS.join(',')}
-                              multiple={false}
-                              showUploadList={{ showRemoveIcon: false }}
-                              customRequest={makeCustomRequest('media')}
-                              disabled={uploadMutation.isLoading}
-                            >
-                              <p className="ant-upload-drag-icon !mb-2">
-                                <InboxOutlined className="text-3xl" />
-                              </p>
-                              <p className="ant-upload-text text-sm">Click or drag a media file to upload</p>
-                              <p className="ant-upload-hint text-xs">
-                                Supports {MEDIA_EXTENSIONS.join(', ')} — used for AI transcription when no script is available.
-                              </p>
-                            </Upload.Dragger>
+                            />
                           ),
                         },
                         {
@@ -734,29 +986,23 @@ const Script = () => {
                             <Alert
                               type="warning"
                               showIcon
-                              message="Placeholder Names Detected"
-                              description={`The parser identified placeholder-like characters: ${processData.debug_info.validation_report.placeholder_names.join(', ')}`}
-                              className="text-xs"
-                            />
-                          )}
-                          {processData.debug_info.validation_report.possible_aliases && processData.debug_info.validation_report.possible_aliases.length > 0 && (
-                            <Alert
-                              type="warning"
-                              showIcon
-                              message="Possible Character Duplicates/Aliases"
+                              message={<span className="font-bold text-amber-900 text-xs">Placeholder Names Detected</span>}
                               description={
-                                <div>
-                                  <p>Found character names that are highly similar and may refer to the same identity:</p>
-                                  <ul className="pl-4 mb-0">
-                                    {processData.debug_info.validation_report.possible_aliases.map(([n1, n2], idx) => (
-                                      <li key={idx}>{n1} / {n2}</li>
+                                <div className="space-y-1.5 mt-1 text-amber-950 font-medium leading-relaxed">
+                                  <p className="text-[11px] text-amber-800">The parser identified placeholder-like characters in the script:</p>
+                                  <div className="flex flex-col gap-1 max-h-[120px] overflow-y-auto">
+                                    {processData.debug_info.validation_report.placeholder_names.map((name, idx) => (
+                                      <div key={idx} className="bg-amber-100/40 px-2 py-1 rounded border border-amber-200/50 text-[11px] font-bold text-amber-900 w-fit">
+                                        {name}
+                                      </div>
                                     ))}
-                                  </ul>
+                                  </div>
                                 </div>
                               }
-                              className="text-xs"
+                              className="bg-amber-50/80 border border-amber-200 p-2.5 rounded-lg"
                             />
                           )}
+                          {renderDuplicateAliasGroupsSummary()}
                         </Space>
                       </div>
                     )}

@@ -46,7 +46,7 @@ def _find_fuzzy_match(normalized: str, dub_language):
     """Best-scoring existing master in this dub language, if any, above
     FUZZY_MATCH_THRESHOLD. Returns (master, score) or (None, 0.0)."""
     best_master, best_score = None, 0.0
-    for candidate in LanguageMasterCharacter.objects.filter(series_dub_language=dub_language):
+    for candidate in LanguageMasterCharacter.objects.filter(series_dub_language=dub_language).order_by("id"):
         score = _similarity(normalized, candidate.normalized_name)
         if score > best_score:
             best_master, best_score = candidate, score
@@ -87,7 +87,7 @@ def match_characters(job_asset, characters: list) -> list:
             with transaction.atomic():
                 master = LanguageMasterCharacter.objects.filter(
                     series_dub_language=dub_language, normalized_name=normalized
-                ).select_for_update().first()
+                ).order_by("id").select_for_update().first()
 
                 if master is None:
                     master, fuzzy_score = _find_fuzzy_match(normalized, dub_language)
@@ -112,7 +112,7 @@ def match_characters(job_asset, characters: list) -> list:
             # Under heavy concurrency, handle graceful fallback and retry retrieval
             master = LanguageMasterCharacter.objects.filter(
                 series_dub_language=dub_language, normalized_name=normalized
-            ).first()
+            ).order_by("id").first()
             created = False
             match_method, match_confidence = "exact_normalized_name", 1.0
 
@@ -200,7 +200,7 @@ def find_duplicate_candidates(dub_language):
     Returns [{character: LanguageMasterCharacter, candidate: LanguageMasterCharacter, score: float}, ...],
     highest score first, deduplicated (each unordered pair appears once).
     """
-    masters = list(LanguageMasterCharacter.objects.filter(series_dub_language=dub_language))
+    masters = list(LanguageMasterCharacter.objects.filter(series_dub_language=dub_language).order_by("id"))
     pairs = []
     for i, a in enumerate(masters):
         for b in masters[i + 1 :]:

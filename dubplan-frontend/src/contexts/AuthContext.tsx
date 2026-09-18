@@ -168,14 +168,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     let cancelled = false;
 
     const checkSession = async () => {
+      console.log('[AuthContext Debug] Starting checkSession initialization...', new Date().toISOString());
       try {
-        await fetchCSRFToken();
+        console.log('[AuthContext Debug] Step 1: Awaiting fetchCSRFToken()...');
+        const csrfToken = await fetchCSRFToken();
+        console.log('[AuthContext Debug] Step 1 Complete: fetchCSRFToken() returned:', csrfToken);
+
+        console.log('[AuthContext Debug] Step 2: Awaiting GET account/me/ profile request...');
         const profile = await apiInstance.get<any, UserProfile>('account/me/');
-        if (!cancelled) applyProfile(profile);
-      } catch {
+        console.log('[AuthContext Debug] Step 2 Complete: GET account/me/ resolved with profile:', profile);
+        
+        if (!cancelled) {
+          applyProfile(profile);
+          console.log('[AuthContext Debug] Session check complete. Profile applied.');
+        }
+      } catch (err) {
+        console.error('[AuthContext Debug] Session check failed with error:', err);
         if (!cancelled) setUser(null);
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+          console.log('[AuthContext Debug] setIsLoading(false) called. Transitioning to app render.');
+        }
       }
     };
 

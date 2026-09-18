@@ -78,6 +78,52 @@ const CharacterDetailDialog = ({ open, character, onClose }: CharacterDetailDial
             </Row>
           </Card>
 
+          {/* SECTION 1b: AI VIDEO PROFILING (ENRICHED) */}
+          {(character.appearance || character.clothing || character.video_confidence != null || character.visible_in_video !== undefined) && (
+            <Card 
+              size="small" 
+              title={<span className="text-xs font-bold text-indigo-600 uppercase flex items-center gap-1.5">AI Video Profiling (Enriched)</span>} 
+              className="shadow-xs border-indigo-100 bg-indigo-50/10"
+            >
+              <Row gutter={[16, 12]} className="text-xs">
+                {character.visible_in_video === false ? (
+                  <Col span={24}>
+                    <Tag color="red" className="font-semibold text-xs px-2 py-0.5">Not visible in uploaded video clips</Tag>
+                  </Col>
+                ) : (
+                  <>
+                    {character.appearance && (
+                      <Col span={12}>
+                        <span className="text-indigo-400 block mb-0.5 font-medium">Appearance</span>
+                        <span className="font-semibold text-gray-800 block truncate" title={character.appearance}>{character.appearance}</span>
+                      </Col>
+                    )}
+                    {character.clothing && (
+                      <Col span={12}>
+                        <span className="text-indigo-400 block mb-0.5 font-medium">Clothing</span>
+                        <span className="font-semibold text-gray-800 block truncate" title={character.clothing}>{character.clothing}</span>
+                      </Col>
+                    )}
+                    {character.video_confidence != null && (
+                      <Col span={12}>
+                        <span className="text-indigo-400 block mb-0.5 font-medium">Profiling Confidence</span>
+                        <Tag color="indigo" className="font-bold text-xs px-1.5 py-0.5 !m-0">
+                          {(character.video_confidence * 100).toFixed(0)}% Match
+                        </Tag>
+                      </Col>
+                    )}
+                    {character.visible_in_video && (
+                      <Col span={12}>
+                        <span className="text-indigo-400 block mb-0.5 font-medium">Video Presence</span>
+                        <Tag color="success" className="font-semibold text-xs px-1.5 py-0.5 !m-0">Visible in Clips</Tag>
+                      </Col>
+                    )}
+                  </>
+                )}
+              </Row>
+            </Card>
+          )}
+
           {/* SECTION 2: METRIC STATISTICS GROUP */}
           <div className={canManageProjects ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
             <Card size="small" className="shadow-xs border-gray-100" bodyStyle={{ padding: '10px 12px' }}>

@@ -17,11 +17,14 @@ class Character(BaseModel):
 
 class Dialogue(BaseModel):
     id: str
-    character_name: str
+    character_name: Optional[str] = None
     text: str
     scene_number: Optional[str] = None
     timestamp: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
     emotion: Optional[str] = None
+    modifier: Optional[str] = None
 
 class Scene(BaseModel):
     scene_number: str
@@ -66,3 +69,33 @@ class UnifiedScript(BaseModel):
     casting: List[CastingSuggestion]
     statistics: ScriptStatistics
     debug_info: Optional[DebugInfo] = None
+
+class DocumentSchema(BaseModel):
+    document_type: str = Field(description="Detected type of document, e.g. 'CCSL', 'Spotting List', 'Transcript PDF', 'Subtitle', 'Excel', etc.")
+    layout: str = Field(description="Layout structure, e.g., 'table' for spreadsheets/structured tables, 'blocks' for script text, 'subtitle' for SRT/VTT, 'json'")
+    speaker_column: Optional[str] = Field(None, description="The name or label of the column representing the speaker/character.")
+    dialogue_column: Optional[str] = Field(None, description="The name or label of the column representing the dialogue text.")
+    start_column: Optional[str] = Field(None, description="The name or label of the column representing the start timecode/timestamp.")
+    end_column: Optional[str] = Field(None, description="The name or label of the column representing the end timecode/timestamp.")
+    duration_column: Optional[str] = Field(None, description="The name or label of the column representing duration (if present).")
+    scene_column: Optional[str] = Field(None, description="The name or label of the column representing scene number or scene heading.")
+    continuity_column: Optional[str] = Field(None, description="The name or label of the column representing continuity, action, or camera cues (if present).")
+    metadata_columns: List[str] = Field(default_factory=list, description="A list of any other columns holding valuable metadata (e.g., page, episode, notes).")
+    timecode_format: Optional[str] = Field(None, description="The detected timecode format, e.g., 'HH:MM:SS:FF', 'HH:MM:SS.mmm', 'MM:SS', 'frames', 'Spot In/Out', etc.")
+    fps: Optional[float] = Field(24.0, description="The detected or assumed frame rate for frame-to-second calculations (default: 24.0).")
+    language: Optional[str] = Field("en", description="The main language of the document content.")
+    text_format: Optional[str] = Field(None, description="For 'blocks' layouts: the text style pattern, e.g., 'ColonSeparated' (SPEAKER: text), 'Screenplay' (indented/uppercase name on new line, dialogue below), 'InlineTimecode' ([TC] SPEAKER: Text), 'BracketSeparated' ([SPEAKER] Text)")
+    regex_speaker: Optional[str] = Field(None, description="For 'blocks' layouts: python-compatible regex pattern to capture speaker group (if applicable).")
+    regex_dialogue: Optional[str] = Field(None, description="For 'blocks' layouts: python-compatible regex pattern to capture dialogue group (if applicable).")
+
+class CCSLSchema(BaseModel):
+    shot_column: Optional[str] = Field(None, description="Column representing shot/scene number")
+    vision_column: Optional[str] = Field(None, description="Column representing vision/description")
+    spot_column: Optional[str] = Field(None, description="Column representing subtitle/spot number")
+    dialogue_column: Optional[str] = Field(None, description="Column representing dialogue text/subtitle text")
+    start_tc_column: Optional[str] = Field(None, description="Column representing shot start timecode")
+    end_tc_column: Optional[str] = Field(None, description="Column representing shot end timecode (if any)")
+    duration_column: Optional[str] = Field(None, description="Column representing shot duration (if any)")
+    speaker_location: Optional[str] = Field("embedded", description="Where the speaker is located, e.g. 'embedded', 'column'")
+    timecode_format: Optional[str] = Field("HH MM SS FF", description="The timecode format, e.g. 'HH MM SS FF'")
+

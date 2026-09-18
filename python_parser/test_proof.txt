@@ -1,0 +1,7 @@
+SCENE 1
+
+JOHN
+Hello friend!
+
+JANE
+Hi John!

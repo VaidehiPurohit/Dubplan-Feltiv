@@ -30,6 +30,13 @@ body {
   min-height: 100vh;
 }
 
+/* Sidebar flex layout fix to prevent bottom profile/sign-out section from clipping */
+.bg-sidebar .ant-layout-sider-children {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+}
+
 .main-content-wrapper {
   min-height: calc(100vh - 0px);
 }

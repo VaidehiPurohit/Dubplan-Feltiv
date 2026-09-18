@@ -111,24 +111,32 @@ class MeView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
+        print("\n[MeView Debug] ME STEP 1: Request received inside MeView.get()", flush=True)
         if not request.user.is_authenticated:
+            print("[MeView Debug] ME STEP 1a: User not authenticated", flush=True)
             return Response(
                 {"detail": "Not authenticated."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        print("[MeView Debug] ME STEP 2: Re-fetching User from DB...", flush=True)
         # Re-fetch from DB with all relations to guarantee freshness.
         user = User.objects.select_related(
             "entity",
             "role_map__role_type",
         ).get(pk=request.user.pk)
+        print(f"[MeView Debug] ME STEP 3: Re-fetch complete. User ID: {user.id}", flush=True)
 
+        print("[MeView Debug] ME STEP 4: Serializing User Profile...", flush=True)
         serializer = UserProfileSerializer(user, context={"request": request})
         data = serializer.data
+        print(f"[MeView Debug] ME STEP 5: Serialization complete. Data fields: {list(data.keys())}", flush=True)
+        
         token = get_token(request)
         data["csrf_token"] = token
         response = Response(data)
         _set_csrf_cookie(response, request, token)
+        print("[MeView Debug] ME STEP 6: Returning response from MeView.get()\n", flush=True)
         return response
 
 
