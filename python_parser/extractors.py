@@ -84,6 +84,17 @@ def _extract_by_ext(source, ext: str, open_mode: str = "path") -> str:
         buf = io.BytesIO(raw) if raw is not None else source
         if ext == ".xlsx":
             df = pd.read_excel(buf)
+            # Normalize datetime.time objects to strings before serialization
+            import datetime
+            def normalize_time_cell(val):
+                if isinstance(val, datetime.time):
+                    if val.microsecond > 0:
+                        ms = val.microsecond // 1000
+                        return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}:{ms:02d}"
+                    return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}"
+                return val
+            for col in df.columns:
+                df[col] = df[col].apply(normalize_time_cell)
         else:
             if raw is not None:
                 import csv

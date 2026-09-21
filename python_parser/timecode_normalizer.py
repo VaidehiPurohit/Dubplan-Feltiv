@@ -61,7 +61,11 @@ class TimecodeNormalizer:
             parts = re.split(r'[:;]', time_str)
             
             if len(parts) == 4:
-                # HH:MM:SS:FF or HH:MM:SS;FF (SMPTE)
+                # Interpret the 4th segment as milliseconds directly if format_hint is 'excel_ms'
+                if format_hint == "excel_ms":
+                    hh, mm, ss, ms = map(float, parts)
+                    return hh * 3600.0 + mm * 60.0 + ss + (ms / 1000.0)
+                # Otherwise default to standard CCSL frame-based parsing using FPS
                 hh, mm, ss, ff = map(float, parts)
                 return hh * 3600.0 + mm * 60.0 + ss + (ff / fps)
                 

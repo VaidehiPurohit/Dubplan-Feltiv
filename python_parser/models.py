@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validator
 from typing import List, Dict, Optional, Any
 
 class ScriptMetadata(BaseModel):
@@ -25,6 +25,18 @@ class Dialogue(BaseModel):
     end_time: Optional[str] = None
     emotion: Optional[str] = None
     modifier: Optional[str] = None
+
+    @validator('start_time', 'end_time', pre=True, allow_reuse=True, check_fields=False)
+    def normalize_time(cls, val):
+        if val is None:
+            return None
+        import datetime
+        if isinstance(val, datetime.time) or type(val).__name__ == 'time':
+            if val.microsecond > 0:
+                ms = val.microsecond // 1000
+                return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}:{ms:03d}"
+            return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}"
+        return str(val).strip()
 
 class Scene(BaseModel):
     scene_number: str

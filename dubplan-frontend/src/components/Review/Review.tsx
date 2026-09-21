@@ -620,7 +620,7 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
                       <span style={{ color: getCharacterColor(activeLine.characterIndex), fontWeight: 700 }}>
                         {activeLine.characterName}:{' '}
                       </span>
-                      {activeLine.content}
+                      {isDubScript ? (activeLine.translated_text || activeLine.content) : activeLine.content}
                     </span>
                   </div>
                 )}
@@ -968,7 +968,13 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
 
                       {/* If script type is Dub Script, show Dub Dialogue directly */}
                       {isDubScript ? (
-                        <div className="mt-2 p-3 bg-gray-50 rounded border border-gray-100 text-xs space-y-2">
+                        <div 
+                          className="mt-2 p-3 bg-gray-50 hover:bg-gray-100/70 rounded border border-gray-100 text-xs space-y-2 cursor-pointer transition-colors duration-100"
+                          onClick={() => seekTo(line.startTime)}
+                          ref={(el) => {
+                            itemRefs.current[line.id] = el;
+                          }}
+                        >
                           <div className="flex justify-between items-center">
                             <Text type="secondary" strong style={{ fontSize: '10px' }} className="uppercase block tracking-wider text-gray-400">
                               Dub Dialogue

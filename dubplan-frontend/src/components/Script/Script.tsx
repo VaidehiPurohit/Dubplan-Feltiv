@@ -157,7 +157,7 @@ const CLIP_STATUS_ICON: Record<TranscriptionClip['status'], React.ReactNode> = {
   error: <ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />,
 };
 
-const SCRIPT_EXTENSIONS = ['.docx', '.pdf', '.rtf', '.txt'];
+const SCRIPT_EXTENSIONS = ['.docx', '.pdf', '.rtf', '.txt', '.xlsx', '.xls', '.csv'];
 const MEDIA_EXTENSIONS = ['.mp4', '.mp3', '.wav', '.m4a'];
 
 function basename(filePath: string): string {
@@ -403,74 +403,96 @@ const Script = () => {
       let isDeterminate = false;
       
       if (stage === 'downloading') {
-        stageLabel = "Downloading reference media...";
+        stageLabel = "🔄 Downloading reference media...";
       } else if (stage === 'chunking') {
-        stageLabel = "Extracting video segments...";
+        stageLabel = "🔄 Extracting video segments...";
       } else if (stage === 'analyzing') {
-        stageLabel = "Analyzing reference media...";
+        stageLabel = "🔄 Analyzing reference media...";
         isDeterminate = totalChunks > 0 && processedChunks > 0;
       } else if (stage === 'merging') {
-        stageLabel = "Merging observations and saving...";
+        stageLabel = "🔄 Merging observations and saving...";
       }
 
       return (
-        <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-xs mt-2 text-gray-200">
-          <span className="font-bold text-gray-200 block mb-1.5 uppercase tracking-wider text-[10px]">AI Video Profiling Status</span>
-          <div className="space-y-1 font-semibold text-gray-300 mb-2">
-            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Script uploaded</div>
-            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> CCSL parsed</div>
-            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Characters extracted ({numCharacters})</div>
-            <div className="text-amber-500 font-bold flex items-center gap-1.5 animate-pulse">
-              <LoadingOutlined /> AI video analysis in progress...
+        <Card 
+          size="small" 
+          className="mt-3 shadow-xs border-gray-200 dark:border-zinc-800"
+          title={<span className="text-xs font-bold uppercase tracking-wider block">AI Video Profiling Status</span>}
+        >
+          <div className="space-y-3 text-sm font-medium mb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-emerald-500 font-extrabold text-base">✓</span>
+              <span>Script uploaded</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-emerald-500 font-extrabold text-base">✓</span>
+              <span>CCSL parsed</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-emerald-500 font-extrabold text-base">✓</span>
+              <span>Characters extracted ({numCharacters})</span>
+            </div>
+            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 animate-pulse">
+              <LoadingOutlined />
+              <span>AI video analysis in progress...</span>
             </div>
           </div>
           
-          <div className="bg-slate-900/50 p-2 border border-amber-500/10 rounded space-y-1">
+          <div className="bg-black/5 dark:bg-white/5 p-3 rounded-md border border-gray-200/50 dark:border-zinc-800/50 space-y-2 mt-4">
             {!isDeterminate ? (
-              <div className="flex flex-col gap-1 py-0.5">
-                <div className="flex items-center gap-1.5 font-bold text-gray-200">
-                  <LoadingOutlined className="text-amber-500 animate-spin" />
+              <div className="flex flex-col gap-1.5 py-0.5">
+                <div className="flex items-center gap-2 font-bold text-blue-600 dark:text-blue-400">
+                  <LoadingOutlined className="animate-spin" />
                   <span>{stageLabel}</span>
                 </div>
-                <Progress percent={100} status="active" showInfo={false} strokeColor="#d97706" className="!m-0" />
+                <Progress percent={100} status="active" showInfo={false} strokeColor="#F4C430" className="!m-0" />
               </div>
             ) : (
               <>
-                <div className="flex justify-between font-bold text-gray-200">
+                <div className="flex justify-between font-bold text-blue-600 dark:text-blue-400">
                   <span>{stageLabel}</span>
-                  <span className="font-bold text-amber-500">{processedChunks} / {totalChunks} chunks</span>
+                  <span>{processedChunks} / {totalChunks} chunks</span>
                 </div>
-                <Progress percent={percent} strokeColor="#d97706" size="small" className="!m-0" />
+                <Progress percent={percent} strokeColor="#F4C430" size="small" className="!m-0" />
               </>
             )}
-            <Text type="secondary" className="text-[10px] block leading-normal mt-0.5 text-gray-400">
+            <Text type="secondary" className="text-[10px] block leading-normal mt-1">
               Character profiles will update automatically.
             </Text>
           </div>
-        </div>
+        </Card>
       );
     }
 
     if (isProfilingCompleted) {
       return (
-        <div className="bg-emerald-50/20 border border-emerald-100 rounded-lg p-2.5 text-xs mt-2">
-          <span className="font-bold text-emerald-700 block mb-1.5 uppercase tracking-wider text-[10px]">✓ Asset Fully Processed</span>
-          <div className="space-y-1 font-semibold text-gray-600 mb-2">
-            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Script parsing complete</div>
-            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Character analysis complete</div>
-            <div className="flex items-center gap-1.5"><span className="text-emerald-500 font-bold">✓</span> Reference media analyzed</div>
+        <Card 
+          size="small" 
+          className="mt-3 shadow-xs border-emerald-500/20 bg-emerald-500/5"
+          title={<span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">✓ Asset Fully Processed</span>}
+        >
+          <div className="space-y-1.5 font-semibold mb-3">
+            <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+              <span className="text-emerald-500 font-bold">✓</span> Script parsing complete
+            </div>
+            <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+              <span className="text-emerald-500 font-bold">✓</span> Character analysis complete
+            </div>
+            <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+              <span className="text-emerald-500 font-bold">✓</span> Reference media analyzed
+            </div>
           </div>
           
-          <div className="bg-white p-2 rounded border border-emerald-100/50 flex items-center justify-between gap-2">
+          <div className="bg-black/5 dark:bg-white/5 p-2 rounded border border-emerald-500/10 flex items-center justify-between gap-2">
             <div className="flex gap-4">
               <div>
                 <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Characters</span>
-                <span className="font-extrabold text-gray-800 text-xs">{numCharacters}</span>
+                <span className="font-extrabold text-xs">{numCharacters}</span>
               </div>
               {numDialogues > 0 && (
                 <div>
                   <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Dialogues</span>
-                  <span className="font-extrabold text-gray-800 text-xs">{numDialogues}</span>
+                  <span className="font-extrabold text-xs">{numDialogues}</span>
                 </div>
               )}
             </div>
@@ -484,29 +506,36 @@ const Script = () => {
               View Characters
             </Button>
           </div>
-        </div>
+        </Card>
       );
     }
 
     if (hasParsedContent) {
       return (
-        <div className="bg-slate-50/40 border border-gray-200 rounded-lg p-2.5 text-xs mt-2">
-          <span className="font-bold text-gray-700 block mb-1.5 uppercase tracking-wider text-[10px]">✓ Script Fully Processed</span>
-          <div className="space-y-1 font-semibold text-gray-600 mb-2">
-            <div className="flex items-center gap-1.5"><span className="text-green-500 font-bold">✓</span> Script parsed</div>
-            <div className="flex items-center gap-1.5"><span className="text-green-500 font-bold">✓</span> Character analysis</div>
+        <Card 
+          size="small" 
+          className="mt-3 shadow-xs border-gray-200 dark:border-zinc-800"
+          title={<span className="text-xs font-bold uppercase tracking-wider block">✓ Script Fully Processed</span>}
+        >
+          <div className="space-y-1.5 font-semibold mb-3">
+            <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+              <span className="text-green-500 font-bold">✓</span> Script parsed
+            </div>
+            <div className="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+              <span className="text-green-500 font-bold">✓</span> Character analysis
+            </div>
           </div>
           
-          <div className="bg-white p-2 rounded border border-gray-200/50 flex items-center justify-between gap-2">
+          <div className="bg-black/5 dark:bg-white/5 p-2 rounded border border-gray-200/50 dark:border-zinc-800/50 flex items-center justify-between gap-2">
             <div className="flex gap-4">
               <div>
                 <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Characters</span>
-                <span className="font-extrabold text-gray-800 text-xs">{numCharacters}</span>
+                <span className="font-extrabold text-xs">{numCharacters}</span>
               </div>
               {numDialogues > 0 && (
                 <div>
                   <span className="text-gray-400 block mb-0.5 text-[9px] uppercase font-bold tracking-wider">Dialogues</span>
-                  <span className="font-extrabold text-gray-800 text-xs">{numDialogues}</span>
+                  <span className="font-extrabold text-xs">{numDialogues}</span>
                 </div>
               )}
             </div>
@@ -520,7 +549,7 @@ const Script = () => {
               View Characters
             </Button>
           </div>
-        </div>
+        </Card>
       );
     }
 

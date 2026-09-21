@@ -52,7 +52,10 @@ def parse_time_to_seconds(time_str) -> float:
         # Standardize comma to dot for decimal seconds
         time_str = time_str.replace(",", ".")
         parts = time_str.split(":")
-        if len(parts) == 3:
+        if len(parts) == 4:
+            # HH:MM:SS:ms (last part is milliseconds, per Pilot MVP Excel spec)
+            return float(parts[0]) * 3600.0 + float(parts[1]) * 60.0 + float(parts[2]) + (float(parts[3]) / 1000.0)
+        elif len(parts) == 3:
             # HH:MM:SS.mmm
             return float(parts[0]) * 3600.0 + float(parts[1]) * 60.0 + float(parts[2])
         elif len(parts) == 2:

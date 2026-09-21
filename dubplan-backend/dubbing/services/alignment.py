@@ -50,7 +50,7 @@ def align_script_with_transcript(script_asset: JobAsset, transcript_json: Any) -
     unknown_char, _ = Character.objects.get_or_create(
         job_asset=script_asset,
         name="UNKNOWN",
-        defaults={"description": "System placeholder for unscripted spoken dialogue", "importance": "minor"}
+        defaults={"personality": "System placeholder for unscripted spoken dialogue", "role_type": "background"}
     )
 
     with transaction.atomic():
@@ -98,8 +98,16 @@ def align_script_with_transcript(script_asset: JobAsset, transcript_json: Any) -
                 matched_script_ids.add(best_match.id)
                 aligned_count += 1
                 
-                best_match.start_time = seg_start
-                best_match.end_time = seg_end if seg_end is not None else seg_start + 2.0
+                # Preserve existing valid start_time and end_time (e.g. from Excel import)
+                has_valid_timing = (
+                    best_match.start_time is not None 
+                    and best_match.end_time is not None 
+                    and not (best_match.start_time == 0.0 and best_match.end_time == 0.0)
+                )
+                if not has_valid_timing:
+                    best_match.start_time = seg_start
+                    best_match.end_time = seg_end if seg_end is not None else seg_start + 2.0
+                
                 best_match.transcript_text = spoken_text
                 best_match.confidence = best_score
                 

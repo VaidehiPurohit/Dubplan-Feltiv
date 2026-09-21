@@ -54,10 +54,77 @@ class DocumentReader:
 
     @staticmethod
     def _read_spreadsheet(path: Path, ext: str) -> Dict[str, Any]:
+        header_row = 0
+        keywords = {
+            "speaker", "character", "character name", "dialogue", 
+            "start time", "end time", "time in", "time out", "tc in", "tc_in", "tc out", "tc_out"
+        }
+
         if ext == ".xlsx" or ext == ".xls":
-            df = pd.read_excel(path)
+            # 1. Read raw sheet names
+            xl = pd.ExcelFile(path, engine='openpyxl')
+            sheet_names = xl.sheet_names
+            print(f"[DOC] Excel Workbook Sheets found: {sheet_names}", flush=True)
+            
+            selected_sheet = sheet_names[0]
+            best_score = -1
+            best_df = None
+            best_header_row = 0
+            
+            # 2. Score each sheet to locate the canonical script tab with real character names
+            for sheet in sheet_names:
+                try:
+                    raw = pd.read_excel(xl, sheet_name=sheet, header=None)
+                    h_row = 0
+                    for idx, row in raw.head(20).iterrows():
+                        row_values = [str(val).strip().lower() for val in row.values if pd.notna(val)]
+                        match_count = sum(1 for val in row_values if val in keywords or any(kw in val for kw in keywords))
+                        if match_count >= 2:
+                            h_row = idx
+                            break
+                            
+                    df_sheet = pd.read_excel(xl, sheet_name=sheet, header=h_row)
+                    cols = [str(c).lower().replace("_", " ").strip() for c in df_sheet.columns]
+                    char_col = next((df_sheet.columns[i] for i, c in enumerate(cols) if c in ("character", "speaker", "char", "name", "character name")), None)
+                    
+                    if char_col:
+                        speakers = [
+                            str(val).strip().upper() for val in df_sheet[char_col].dropna().values 
+                            if str(val).strip() and str(val).strip().lower() != "nan"
+                        ]
+                        generic_names = {"MALE VOICE", "FEMALE VOICE", "CHILD", "WHITEBOARD", "TEXT LABEL", "NARRATOR", "SONG", "TITLE CARD", "UNKNOWN"}
+                        non_generic_speakers = {s for s in speakers if s not in generic_names}
+                        score = len(non_generic_speakers)
+                        print(f"[DOC] Sheet '{sheet}' evaluated. Headers detected at row {h_row}. Unique non-generic speakers score: {score}", flush=True)
+                        
+                        if score > best_score:
+                            best_score = score
+                            selected_sheet = sheet
+                            best_df = df_sheet
+                            best_header_row = h_row
+                except Exception as sheet_exc:
+                    print(f"[DOC] Failed to evaluate sheet '{sheet}': {sheet_exc}", flush=True)
+                    
+            print(f"[DOC] Selected Canonical Sheet: '{selected_sheet}' (score: {best_score})", flush=True)
+            if best_df is not None:
+                df = best_df
+                header_row = best_header_row
+            else:
+                df = pd.read_excel(path, sheet_name=selected_sheet, header=0, engine='openpyxl')
+                header_row = 0
         else:
-            df = pd.read_csv(path)
+            raw = pd.read_csv(path, header=None)
+            for idx, row in raw.head(20).iterrows():
+                row_values = [str(val).strip().lower() for val in row.values if pd.notna(val)]
+                match_count = sum(1 for val in row_values if val in keywords or any(kw in val for kw in keywords))
+                if match_count >= 2:
+                    header_row = idx
+                    break
+            df = pd.read_csv(path, header=header_row)
+            
+        print("[DOC] Header row:", header_row)
+        print("[DOC] Columns:", df.columns.tolist())
+        print(df.head())
             
         # Clean columns
         df.columns = [str(c).strip() for c in df.columns]
@@ -65,6 +132,18 @@ class DocumentReader:
         df = df.where(pd.notnull(df), None)
         
         rows = df.to_dict(orient="records")
+        
+        # Directly normalize any datetime.time objects in the Python dict list before JSON serialization
+        import datetime
+        for row in rows:
+            for col, val in row.items():
+                if isinstance(val, datetime.time) or type(val).__name__ == 'time':
+                    if val.microsecond > 0:
+                        ms = val.microsecond // 1000
+                        row[col] = f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}:{ms:03d}"
+                    else:
+                        row[col] = f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}"
+                        
         return {
             "type": "table",
             "headers": list(df.columns),

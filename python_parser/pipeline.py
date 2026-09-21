@@ -137,7 +137,7 @@ class UniversalParserPipeline:
         print(f"[Parser Fallback] Initiating self-healing columns search over headers: {headers}", flush=True)
         
         dialogue_keywords = ["transcript", "dialogue", "dailouge", "text", "content", "lines"]
-        speaker_keywords = ["character", "speaker", "name", "role", "cast"]
+        speaker_keywords = ["character", "speaker", "role", "cast", "character name", "char name", "speaker name"]
         start_keywords = ["start", "time in", "tc in", "timestamp", "timecode", "time_in"]
         end_keywords = ["end", "time out", "tc out", "time_out"]
         
@@ -280,6 +280,24 @@ class UniversalParserPipeline:
             # 3. AI Column Role Mapping via standard SchemaDetector
             schema = await SchemaDetector.detect_schema(sample_text, provider=provider)
             
+            # Map index-based column names (col_0, col_1, ... col_n) back to the actual header names
+            def map_col_index_to_header(col_name: Optional[str]) -> Optional[str]:
+                if not col_name:
+                    return col_name
+                col_name_clean = str(col_name).strip().lower()
+                match = re.match(r'^col_(\d+)$', col_name_clean)
+                if match:
+                    idx = int(match.group(1))
+                    if 0 <= idx < len(headers):
+                        print(f"[CCSL Pipeline] Mapping column index '{col_name}' to actual header '{headers[idx]}'", flush=True)
+                        return headers[idx]
+                return col_name
+
+            schema.speaker_column = map_col_index_to_header(schema.speaker_column)
+            schema.dialogue_column = map_col_index_to_header(schema.dialogue_column)
+            schema.start_column = map_col_index_to_header(schema.start_column)
+            schema.end_column = map_col_index_to_header(schema.end_column)
+            
             # 4. Resolve Content/Dialogue Column from dialogue_column, continuity_column, or scene_column
             content_col = (
                 schema.dialogue_column
@@ -289,8 +307,15 @@ class UniversalParserPipeline:
             tc_in_col = schema.start_column
             tc_out_col = schema.end_column
             
-            # Fallback Resolver: Self-healing lookup if AI returns None or invalid columns
-            if not content_col:
+            # Fallback Resolver: Self-healing lookup if AI returns None or invalid columns not present in headers
+            needs_fallback = False
+            if not content_col or (headers and content_col not in headers):
+                needs_fallback = True
+            if schema.speaker_column and headers and schema.speaker_column not in headers:
+                needs_fallback = True
+                
+            if needs_fallback:
+                print(f"[CCSL Pipeline] AI returned columns not found in headers or missing. Engaging fallback self-healing...", flush=True)
                 UniversalParserPipeline._resolve_dynamic_fallback_columns(schema, raw_data)
                 content_col = (
                     schema.dialogue_column
@@ -307,9 +332,31 @@ class UniversalParserPipeline:
             print(f"  - Content Column : '{content_col}'")
             print(f"  - TC IN Column   : '{tc_in_col or 'N/A'}'")
             print(f"  - TC OUT Column  : '{tc_out_col or 'N/A'}'")
+            print(f"  - Speaker Column : '{schema.speaker_column or 'N/A'}'")
+            
+            # Canonically extract all unique speakers present in the resolved speaker column
+            canonical_excel_speakers = set()
+            discarded_speakers = []
+            if schema.speaker_column:
+                for r_idx, r in enumerate(rows):
+                    s = r.get(schema.speaker_column)
+                    if s is not None and str(s).strip() and str(s).strip().lower() != "nan":
+                        name_clean = str(s).strip().upper()
+                        # Strip parentheticals from character name
+                        name_clean = re.sub(r'\(.*?\)', '', name_clean).strip()
+                        if name_clean:
+                            if DeterministicExtractor.is_valid_speaker_name(name_clean):
+                                canonical_excel_speakers.add(name_clean)
+                            else:
+                                discarded_speakers.append((str(s), f"Row {r_idx}: Matches exclusion list or has invalid format"))
+            
+            print(f"[CCSL Pipeline] Total unique speaker names found in Excel: {len(canonical_excel_speakers)}")
+            print(f"[CCSL Pipeline] Excel Canonical Speakers: {list(canonical_excel_speakers)}")
+            if discarded_speakers:
+                print(f"[CCSL Pipeline] Discarded Speaker Names: {discarded_speakers}")
             
             dialogues_extracted = []
-            characters_set = set()
+            characters_set = set(canonical_excel_speakers)
             characters_list = []
             
             fps = 25.0 # Standard 25 FPS default
@@ -328,12 +375,27 @@ class UniversalParserPipeline:
                 raw_dialogue_cell = row.get(content_col) if content_col else None
                 raw_tc_in = row.get(tc_in_col) if tc_in_col else None
                 
-                # Row default shot start timecode
+                # Fetch row-level speaker name if present in the spreadsheet
+                row_speaker = row.get(schema.speaker_column) if schema.speaker_column else None
+                row_speaker_str = ""
+                if row_speaker:
+                    row_speaker_str = str(row_speaker).strip().upper()
+                    # Strip parentheticals from character name
+                    row_speaker_str = re.sub(r'\(.*?\)', '', row_speaker_str).strip()
+                
+                # Row default shot start and end timecode
                 row_start_seconds = 0.0
                 if raw_tc_in:
-                    parsed_start = TimecodeNormalizer.to_seconds(raw_tc_in, fps=fps)
+                    parsed_start = TimecodeNormalizer.to_seconds(raw_tc_in, fps=fps, format_hint="excel_ms")
                     if parsed_start is not None:
                         row_start_seconds = parsed_start
+                        
+                raw_tc_out = row.get(tc_out_col) if tc_out_col else None
+                row_end_seconds = None
+                if raw_tc_out:
+                    parsed_end = TimecodeNormalizer.to_seconds(raw_tc_out, fps=fps, format_hint="excel_ms")
+                    if parsed_end is not None:
+                        row_end_seconds = parsed_end
                     
                 # If the dialogue column contains multiple lines, parse them line-by-line
                 cell_text = str(raw_dialogue_cell or "").strip()
@@ -342,9 +404,9 @@ class UniversalParserPipeline:
                     
                 lines = cell_text.split("\n")
                 
-                current_speaker = "UNKNOWN"
+                current_speaker = row_speaker_str if row_speaker_str else "UNKNOWN"
                 current_start_seconds = row_start_seconds
-                current_end_seconds = None
+                current_end_seconds = row_end_seconds
                 
                 for line in lines:
                     line_clean = line.strip()
@@ -355,30 +417,30 @@ class UniversalParserPipeline:
                     found_tcs = tc_regex.findall(line_clean)
                     if len(found_tcs) >= 2:
                         # Parse start and end timecode from this line
-                        t_in = TimecodeNormalizer.to_seconds(found_tcs[0], fps=fps)
-                        t_out = TimecodeNormalizer.to_seconds(found_tcs[1], fps=fps)
+                        t_in = TimecodeNormalizer.to_seconds(found_tcs[0], fps=fps, format_hint="excel_ms")
+                        t_out = TimecodeNormalizer.to_seconds(found_tcs[1], fps=fps, format_hint="excel_ms")
                         if t_in is not None and t_out is not None:
                             current_start_seconds = t_in
                             current_end_seconds = t_out
                         continue # Skip timecode descriptor lines from dialogue text
                         
-                    # 2. Check if line is a speaker name:
-                    # CCSL speaker lines are usually uppercase, short, and contain parentheticals (like "(TO OTHER)", "(CALLING OUT)")
-                    no_paren_line = re.sub(r'\(.*?\)', '', line_clean).strip()
-                    no_paren_line = re.sub(
-                        r'(?:ENGLISH\s+SUBTITLE|CALLING\s+OUT|TO\s+CAMERA|TO\s+OTHER)', 
-                        '', no_paren_line, flags=re.IGNORECASE
-                    ).strip()
-                    
-                    is_all_caps = no_paren_line.isupper()
-                    word_count = len(no_paren_line.split())
-                    
-                    # Check if it meets speaker name criteria
-                    if is_all_caps and 0 < word_count <= 4 and not no_paren_line.endswith((".", "?", "!")):
-                        possible_speaker = no_paren_line.upper()
-                        if DeterministicExtractor.is_valid_speaker_name(possible_speaker):
-                            current_speaker = possible_speaker
-                            continue # Skip speaker label from dialogue text
+                    # 2. Check if line is a speaker name (Only for non-spreadsheet text layouts!)
+                    if not row_speaker_str:
+                        no_paren_line = re.sub(r'\(.*?\)', '', line_clean).strip()
+                        no_paren_line = re.sub(
+                            r'(?:ENGLISH\s+SUBTITLE|CALLING\s+OUT|TO\s+CAMERA|TO\s+OTHER)', 
+                            '', no_paren_line, flags=re.IGNORECASE
+                        ).strip()
+                        
+                        is_all_caps = no_paren_line.isupper()
+                        word_count = len(no_paren_line.split())
+                        
+                        # Check if it meets speaker name criteria
+                        if is_all_caps and 0 < word_count <= 4 and not no_paren_line.endswith((".", "?", "!")):
+                            possible_speaker = no_paren_line.upper()
+                            if DeterministicExtractor.is_valid_speaker_name(possible_speaker):
+                                current_speaker = possible_speaker
+                                continue # Skip speaker label from dialogue text
                             
                     # 3. Else, treat as dialogue text associated with current_speaker (ignore action-only blocks)
                     dialogue_text = line_clean
@@ -409,10 +471,9 @@ class UniversalParserPipeline:
                         # Default end time to start + 2 seconds if none is specified
                         diag_end = diag_start + 2.0
                         
-                    # - tc_out <= tc_in
+                    # - tc_out <= tc_in (Ensure a default 2.0s duration is assigned instead of skipping when end_time is identical to start_time)
                     if diag_end <= diag_start:
-                        skipped_count += 1
-                        continue
+                        diag_end = diag_start + 2.0
                         
                     # Valid line! Extract
                     characters_set.add(current_speaker)
@@ -428,20 +489,30 @@ class UniversalParserPipeline:
             
             # CCSL Timeline Normalization (Step 3 requirement)
             if dialogues_extracted:
-                # Load offset dynamically from environment variable, defaulting to standard 1-hour edit timeline offset (3600.0 seconds)
-                offset = float(os.getenv("FELTIV_SCRIPT_ALIGNMENT_OFFSET", "3600.0"))
-                print(f"[CCSL Pipeline] Normalizing timeline. Subtracting alignment offset ({offset:.3f}s) from all dialogues...", flush=True)
-                for d in dialogues_extracted:
-                    if d.start_time is not None:
-                        norm_start = float(d.start_time) - offset
-                        if norm_start < 0:
-                            norm_start = 0.0
-                        d.start_time = f"{norm_start:.3f}"
-                    if d.end_time is not None:
-                        norm_end = float(d.end_time) - offset
-                        if norm_end < 0:
-                            norm_end = 0.0
-                        d.end_time = f"{norm_end:.3f}"
+                # Only apply 1-hour broadcast alignment offset subtraction if script starts at or above 1 hour (3600s)
+                first_start_sec = 0.0
+                if dialogues_extracted[0].start_time is not None:
+                    try:
+                        first_start_sec = float(dialogues_extracted[0].start_time)
+                    except ValueError:
+                        pass
+                
+                if first_start_sec >= 3600.0:
+                    offset = float(os.getenv("FELTIV_SCRIPT_ALIGNMENT_OFFSET", "3600.0"))
+                    print(f"[CCSL Pipeline] Normalizing timeline. Subtracting alignment offset ({offset:.3f}s) from all dialogues...", flush=True)
+                    for d in dialogues_extracted:
+                        if d.start_time is not None:
+                            norm_start = float(d.start_time) - offset
+                            if norm_start < 0:
+                                norm_start = 0.0
+                            d.start_time = f"{norm_start:.3f}"
+                        if d.end_time is not None:
+                            norm_end = float(d.end_time) - offset
+                            if norm_end < 0:
+                                norm_end = 0.0
+                            d.end_time = f"{norm_end:.3f}"
+                else:
+                    print(f"[CCSL Pipeline] Dialogue timeline starts below 1 hour ({first_start_sec:.3f}s). Skipping timeline alignment offset normalization.", flush=True)
 
             for name in characters_set:
                 characters_list.append(Character(name=name, aliases=[], importance="main"))

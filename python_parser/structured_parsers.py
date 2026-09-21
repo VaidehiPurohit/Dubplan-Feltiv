@@ -7,7 +7,7 @@ from typing import List, Dict, Tuple, Optional
 from models import UnifiedScript, ScriptMetadata, Character, Dialogue, ScriptStatistics
 
 timestamp_regex = re.compile(
-    r'(\d{1,2}:\d{2}:\d{2}[,.]\d{3}|\d{2}:\d{2}[,.]\d{3}|\d{1,2}:\d{2}:\d{2}|\d{2}:\d{2})'
+    r'(\d{1,2}:\d{2}:\d{2}[:;.,]\d{2,3}|\d{2}:\d{2}[;.,:]\d{2,3}|\d{1,2}:\d{2}:\d{2}|\d{2}:\d{2})'
 )
 
 def extract_timestamps_from_cell(cell_val) -> tuple:
@@ -125,11 +125,23 @@ def parse_srt_vtt_deterministic(file_path: str, is_vtt: bool = False) -> Unified
 def parse_table_deterministic(file_path: str, ext: str) -> UnifiedScript:
     if ext == ".xlsx" or ext == ".xls":
         df = pd.read_excel(file_path)
+        # Normalize all datetime.time objects to strings before JSON serialization
+        import datetime
+        def normalize_time_cell(val):
+            if isinstance(val, datetime.time):
+                if val.microsecond > 0:
+                    ms = val.microsecond // 1000
+                    return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}:{ms:03d}"
+                return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}"
+            return val
+            
+        for col in df.columns:
+            df[col] = df[col].apply(normalize_time_cell)
     else:
         df = pd.read_csv(file_path)
 
     cols = [str(c).lower().replace("_", " ").strip() for c in df.columns]
-    char_col = next((df.columns[i] for i, c in enumerate(cols) if c in ("character", "speaker", "char", "name")), None)
+    char_col = next((df.columns[i] for i, c in enumerate(cols) if c in ("character", "speaker", "char", "name", "character name")), None)
     line_col = next((df.columns[i] for i, c in enumerate(cols) if c in ("line", "dialogue", "text", "content", "script")), None)
     
     # Start columns
@@ -160,9 +172,23 @@ def parse_table_deterministic(file_path: str, ext: str) -> UnifiedScript:
         line_col = df.columns[1]
 
     if char_col and line_col:
+        import datetime
+        def normalize_cell_value(val):
+            if pd.isna(val) or val is None:
+                return None
+            if isinstance(val, datetime.time) or type(val).__name__ == 'time':
+                if val.microsecond > 0:
+                    ms = val.microsecond // 1000
+                    return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}:{ms:03d}"
+                return f"{val.hour:02d}:{val.minute:02d}:{val.second:02d}"
+            return val
+
         for _, row in df.iterrows():
-            speaker_raw = str(row[char_col]).strip() if pd.notna(row[char_col]) else ""
-            line_raw = str(row[line_col]).strip() if pd.notna(row[line_col]) else ""
+            speaker_raw = normalize_cell_value(row[char_col])
+            speaker_raw = str(speaker_raw).strip() if speaker_raw is not None else ""
+            
+            line_raw = normalize_cell_value(row[line_col])
+            line_raw = str(line_raw).strip() if line_raw is not None else ""
 
             if not line_raw:
                 continue
@@ -172,8 +198,8 @@ def parse_table_deterministic(file_path: str, ext: str) -> UnifiedScript:
 
             start_val, end_val = None, None
             if start_col or end_col:
-                s_cell = row[start_col] if start_col and pd.notna(row[start_col]) else None
-                e_cell = row[end_col] if end_col and pd.notna(row[end_col]) else None
+                s_cell = normalize_cell_value(row[start_col]) if start_col and pd.notna(row[start_col]) else None
+                e_cell = normalize_cell_value(row[end_col]) if end_col and pd.notna(row[end_col]) else None
                 
                 if s_cell is not None:
                     s_matches = timestamp_regex.findall(str(s_cell).strip())
@@ -196,7 +222,7 @@ def parse_table_deterministic(file_path: str, ext: str) -> UnifiedScript:
                         except ValueError:
                             pass
             elif single_timing_col:
-                st_cell = row[single_timing_col] if pd.notna(row[single_timing_col]) else None
+                st_cell = normalize_cell_value(row[single_timing_col]) if pd.notna(row[single_timing_col]) else None
                 start_val, end_val = extract_timestamps_from_cell(st_cell)
 
             # Generate deterministic UUID for Dialogue

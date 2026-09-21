@@ -13,6 +13,7 @@ from google.genai import types
 
 from django.conf import settings
 from django.core.files.storage import default_storage
+from django.db import close_old_connections
 from dubbing.models import Character, Dialogue
 
 logger = logging.getLogger(__name__)
@@ -46,9 +47,13 @@ def get_video_duration(video_path: str) -> float:
         return 600.0
 
 def download_video_if_needed(video_path_or_url: str) -> str:
-    """Downloads a video file locally if it's a remote URL with explicit timeouts and progress logging."""
+    """Downloads a video file locally if it's a remote URL with explicit timeouts, resumable downloads, progress logging, and retries with backoff."""
     if video_path_or_url.startswith("http://") or video_path_or_url.startswith("https://"):
         import requests
+        import time
+        import random
+        from urllib3.exceptions import HTTPError
+
         print(f"[VIDEO] Download started for remote video: {video_path_or_url}", flush=True)
         logger.info("[Video Profiling] Downloading remote video: %s", video_path_or_url)
         
@@ -56,39 +61,84 @@ def download_video_if_needed(video_path_or_url: str) -> str:
         temp_file_path = os.path.join(temp_dir, f"temp_profiling_{uuid.uuid4().hex}.mp4")
         print(f"[VIDEO] Temp file created: {temp_file_path}", flush=True)
         
-        try:
-            # Set connection timeout to 10s and read timeout to 120s
-            response = requests.get(video_path_or_url, timeout=(10, 120), stream=True)
-            response.raise_for_status()
-            
-            total_size = int(response.headers.get('content-length', 0))
-            print(f"[VIDEO] Content length from headers: {total_size} bytes", flush=True)
-            
-            downloaded = 0
-            with open(temp_file_path, 'wb') as f:
-                for chunk in response.iter_content(chunk_size=16384):
-                    if chunk:
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        # Log progress every 5MB
-                        if downloaded % (5 * 1024 * 1024) < 16384:
-                            progress_str = f"Downloaded {downloaded}/{total_size} bytes ({(downloaded/total_size*100):.1f}%)" if total_size else f"Downloaded {downloaded} bytes"
-                            print(f"[VIDEO] {progress_str}", flush=True)
-            
-            file_size = os.path.getsize(temp_file_path)
-            print(f"[VIDEO] Download finished. Temp file size: {file_size} bytes", flush=True)
-            logger.info("[Video Profiling] Download complete. Size: %s bytes", file_size)
-            return temp_file_path
-        except Exception as download_exc:
-            print(f"[VIDEO] Error during remote download: {download_exc}", flush=True)
-            logger.error("[Video Profiling] Download failed: %s", download_exc)
-            # Cleanup if partial file exists
-            if os.path.exists(temp_file_path):
-                try:
-                    os.remove(temp_file_path)
-                except OSError:
-                    pass
-            raise download_exc
+        MAX_RETRIES = 5
+        downloaded = 0
+        total_size = 0
+        attempt = 0
+        
+        while True:
+            try:
+                headers = {}
+                if downloaded > 0:
+                    headers['Range'] = f"bytes={downloaded}-"
+                    print(f"[VIDEO] Resuming download from byte: {downloaded}...", flush=True)
+                
+                # Connection timeout: 15s, Read timeout: 300s (5 minutes) for streaming large files robustly
+                response = requests.get(video_path_or_url, headers=headers, timeout=(15, 300), stream=True)
+                
+                if downloaded > 0 and response.status_code == 206:
+                    # Server supported Range / Partial Content, open in append mode
+                    mode = 'ab'
+                    print("[VIDEO] HTTP 206 Partial Content received. Resuming file append mode.", flush=True)
+                    # Correctly parse total_size from Content-Range header if present
+                    content_range = response.headers.get('content-range')
+                    if content_range:
+                        try:
+                            # e.g., "bytes 10485760-242170907/242170908" -> split on '/' -> '242170908'
+                            total_size = int(content_range.split('/')[-1])
+                        except Exception:
+                            pass
+                elif response.status_code == 200:
+                    # Fresh download or server did not support range, start from scratch
+                    mode = 'wb'
+                    downloaded = 0
+                    total_size = int(response.headers.get('content-length', 0))
+                    print(f"[VIDEO] HTTP 200 OK received. Content length: {total_size} bytes", flush=True)
+                else:
+                    response.raise_for_status()
+                    mode = 'wb'
+                
+                # Read contents stream
+                with open(temp_file_path, mode) as f:
+                    for chunk in response.iter_content(chunk_size=32768): # use 32KB chunks for faster throughput
+                        if chunk:
+                            f.write(chunk)
+                            downloaded += len(chunk)
+                            # Log progress every 5MB
+                            if downloaded % (5 * 1024 * 1024) < 32768:
+                                progress_str = f"Downloaded {downloaded}/{total_size} bytes ({(downloaded/total_size*100):.1f}%)" if total_size else f"Downloaded {downloaded} bytes"
+                                print(f"[VIDEO] {progress_str}", flush=True)
+                                
+                # Check if download is complete
+                if total_size > 0 and downloaded >= total_size:
+                    break
+                elif total_size == 0:
+                    # If total size was unknown, we successfully reached end of stream
+                    break
+                    
+            except (requests.exceptions.RequestException, HTTPError, IOError) as exc:
+                attempt += 1
+                if attempt > MAX_RETRIES:
+                    print(f"[VIDEO] Error during remote download after {MAX_RETRIES} retries: {exc}", flush=True)
+                    logger.error("[Video Profiling] Download failed after %s retries: %s", MAX_RETRIES, exc)
+                    # Cleanup if partial file exists
+                    if os.path.exists(temp_file_path):
+                        try:
+                            os.remove(temp_file_path)
+                        except OSError:
+                            pass
+                    raise exc
+                
+                # Exponential backoff with jitter
+                backoff_time = min(30, (2 ** attempt) + random.uniform(0, 1))
+                print(f"[VIDEO] Network error encountered: {exc}. Retrying in {backoff_time:.2f} seconds (Attempt {attempt}/{MAX_RETRIES})...", flush=True)
+                logger.warning("[Video Profiling] Download warning (Attempt %s/%s): %s. Retrying in %s seconds...", attempt, MAX_RETRIES, exc, backoff_time)
+                time.sleep(backoff_time)
+                
+        file_size = os.path.getsize(temp_file_path)
+        print(f"[VIDEO] Download finished. Temp file size: {file_size} bytes", flush=True)
+        logger.info("[Video Profiling] Download complete. Size: %s bytes", file_size)
+        return temp_file_path
             
     return video_path_or_url
 
@@ -213,6 +263,7 @@ def run_video_profiling(job_asset_id) -> None:
     temp_dir = tempfile.gettempdir()
 
     try:
+        close_old_connections()
         print("[VIDEO] Loading JobAsset from database", flush=True)
         job_asset = JobAsset.objects.get(id=job_asset_id)
         
@@ -272,6 +323,7 @@ def run_video_profiling(job_asset_id) -> None:
         local_video_path = resolved_path
 
         # 2b. Set stage to chunking
+        close_old_connections()
         job_asset.refresh_from_db()
         if not job_asset.process_data:
             job_asset.process_data = {}
@@ -331,6 +383,7 @@ def run_video_profiling(job_asset_id) -> None:
                     processed_count += 1
                     
                     # Live chunk progress DB write
+                    close_old_connections()
                     job_asset.refresh_from_db()
                     if not job_asset.process_data:
                         job_asset.process_data = {}
@@ -352,6 +405,7 @@ def run_video_profiling(job_asset_id) -> None:
 
         # 5. Merge results and update database
         print("[VIDEO] Merging chunk findings and updating character records in the database...", flush=True)
+        close_old_connections()
         updated_count = 0
         
         for char in db_characters:
@@ -365,6 +419,7 @@ def run_video_profiling(job_asset_id) -> None:
                 continue
                 
             print(f"[VIDEO] Merging {len(obs_list)} chunk observations for character: {char.name}", flush=True)
+            print(f"[VIDEO] Merging AI profiling details into existing Character record: '{char.name}' (No new character created)", flush=True)
             
             # Merging Strategy:
             # - Prefer highest confidence for gender, age, and video confidence.
@@ -412,6 +467,7 @@ def run_video_profiling(job_asset_id) -> None:
         print(f"[VIDEO] Profiling complete. Enriched {updated_count} of {len(db_characters)} characters.", flush=True)
 
         # 6. Update status to done
+        close_old_connections()
         job_asset.process_data["profiling_status"] = "done"
         job_asset.profiling_status = "Completed"
         job_asset.save(update_fields=["process_data", "profiling_status", "modified"])
@@ -421,6 +477,7 @@ def run_video_profiling(job_asset_id) -> None:
         logger.exception("[Video Profiling] Pipeline failed with error")
         if job_asset:
             try:
+                close_old_connections()
                 job_asset.process_data["profiling_status"] = "error"
                 job_asset.profiling_status = "Failed"
                 job_asset.error_log = {"stage": "video_profiling", "message": str(exc)}
