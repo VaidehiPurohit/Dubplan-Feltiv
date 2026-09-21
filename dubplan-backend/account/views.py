@@ -53,7 +53,11 @@ class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
+        import logging
+        logger = logging.getLogger(__name__)
+
         email = request.data.get("email")
+        logger.info(f"[LoginView Debug] POST called with email: {email}")
         if not email:
             return Response(
                 {"detail": "Email address is required."},
@@ -65,26 +69,59 @@ class LoginView(APIView):
                 "entity",
                 "role_map__role_type",
             ).get(email=email)
+            logger.info(f"[LoginView Debug] Found user in database: {user.email} (ID: {user.id}, PK: {user.pk})")
         except User.DoesNotExist:
+            logger.warning(f"[LoginView Debug] User with email {email} does not exist in database.")
             return Response(
                 {"detail": "User with this email address does not exist."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         if not user.is_active:
+            logger.warning(f"[LoginView Debug] User {email} is inactive.")
             return Response(
                 {"detail": "This account is inactive."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Before Login state
+        logger.info(f"[LoginView Debug] Before login: request.user = {request.user}")
+        logger.info(f"[LoginView Debug] Before login: request.user.is_authenticated = {request.user.is_authenticated if hasattr(request, 'user') else 'N/A'}")
+        logger.info(f"[LoginView Debug] Before login: request.session.session_key = {request.session.session_key if hasattr(request, 'session') else 'N/A'}")
+
         user.backend = "django.contrib.auth.backends.ModelBackend"
+        
+        logger.info("[LoginView Debug] Calling django.contrib.auth.login(request, user)...")
         login(request, user)
+        logger.info("[LoginView Debug] django.contrib.auth.login(request, user) completed.")
+
+        # After Login state
+        logger.info(f"[LoginView Debug] After login: request.user = {request.user}")
+        logger.info(f"[LoginView Debug] After login: request.user.is_authenticated = {request.user.is_authenticated if hasattr(request, 'user') else 'N/A'}")
+        logger.info(f"[LoginView Debug] After login: request.session.session_key = {request.session.session_key if hasattr(request, 'session') else 'N/A'}")
+        logger.info(f"[LoginView Debug] After login: request.session.modified = {request.session.modified if hasattr(request, 'session') else 'N/A'}")
+        logger.info(f"[LoginView Debug] After login: request.session.is_empty() = {request.session.is_empty() if hasattr(request, 'session') else 'N/A'}")
+
+        # Let's save explicitly to check for DB errors and force Session ID generation
+        try:
+            logger.info("[LoginView Debug] Saving session explicitly...")
+            request.session.save()
+            logger.info(f"[LoginView Debug] Explicit session save completed. Key: {request.session.session_key}")
+        except Exception as e:
+            logger.error(f"[LoginView Debug] ERROR explicitly saving session: {str(e)}", exc_info=True)
+
         serializer = UserProfileSerializer(user, context={"request": request})
         data = serializer.data
         token = get_token(request)
         data["csrf_token"] = token
         response = Response(data)
         _set_csrf_cookie(response, request, token)
+
+        # Print all cookies set on the response object itself
+        logger.info(f"[LoginView Debug] Response cookies on response object: {list(response.cookies.keys())}")
+        for cookie_name, cookie in response.cookies.items():
+            logger.info(f"[LoginView Debug] Cookie {cookie_name}: value={cookie.value[:10]}... domain={cookie.get('domain')} secure={cookie.get('secure')} samesite={cookie.get('samesite')} httponly={cookie.get('httponly')}")
+
         return response
 
 

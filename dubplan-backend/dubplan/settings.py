@@ -8,6 +8,7 @@ well-defined step rather than a redesign. See:
 """
 
 import environ
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -203,11 +204,11 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 
-CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=not DEBUG)
-SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=not DEBUG)
+CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=not DEBUG or "WEBSITE_HOSTNAME" in os.environ)
+SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=not DEBUG or "WEBSITE_HOSTNAME" in os.environ)
 
-SESSION_COOKIE_SAMESITE = "None" if SESSION_COOKIE_SECURE else "Lax"
-CSRF_COOKIE_SAMESITE = "None" if CSRF_COOKIE_SECURE else "Lax"
+SESSION_COOKIE_SAMESITE = env.str("SESSION_COOKIE_SAMESITE", default="None" if SESSION_COOKIE_SECURE else "Lax")
+CSRF_COOKIE_SAMESITE = env.str("CSRF_COOKIE_SAMESITE", default="None" if CSRF_COOKIE_SECURE else "Lax")
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # HTTP base URL of the existing python_parser FastAPI microservice (untouched,
