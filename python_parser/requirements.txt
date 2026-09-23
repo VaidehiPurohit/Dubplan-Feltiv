@@ -1,3 +1,4 @@
+azure-functions
 fastapi
 uvicorn
 python-dotenv
