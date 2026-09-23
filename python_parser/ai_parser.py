@@ -58,12 +58,13 @@ async def parse_chunk(chunk_text: str, chunk_index: int, provider: str = None) -
             def run_gemini():
                 client = genai.Client(api_key=GEMINI_API_KEY)
                 response = client.models.generate_content(
-                    model='gemini-2.5-pro',
+                    model='gemini-3.5-flash',
                     contents=f"{system_prompt}\n\n{chunk_text}",
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         response_schema=ChunkParseResult,
                         temperature=0.0,
+                        thinking_config=types.ThinkingConfig(thinking_level="low"),
                     ),
                 )
                 return response.text, ChunkParseResult.model_validate_json(response.text)

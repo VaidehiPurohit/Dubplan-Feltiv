@@ -203,7 +203,7 @@ def analyze_chunk(idx: int, start_time: float, end_time: float, local_video_path
         contents.append(prompt)
         
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash",
             contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=(
@@ -213,6 +213,8 @@ def analyze_chunk(idx: int, start_time: float, end_time: float, local_video_path
                 ),
                 response_mime_type="application/json",
                 response_schema=CharacterAnalysisList,
+                thinking_config=types.ThinkingConfig(thinking_level="low"),
+            ),
                 temperature=0.2,
             )
         )

@@ -69,16 +69,17 @@ class SchemaDetector:
                 
                 def run_gemini():
                     client = genai.Client(api_key=GEMINI_API_KEY)
-                    print(f"[SchemaDetector] Sending Gemini request to gemini-2.5-pro (retries=0)...", flush=True)
+                    print(f"[SchemaDetector] Sending Gemini request to gemini-3.5-flash (retries=0)...", flush=True)
                     start_time = time.time()
                     try:
                         response = client.models.generate_content(
-                            model='gemini-2.5-pro',
+                            model='gemini-3.5-flash',
                             contents=f"{system_prompt}\n\nDocument Sample:\n{sample_text}",
                             config=types.GenerateContentConfig(
                                 response_mime_type="application/json",
                                 response_schema=DocumentSchema,
                                 temperature=0.0,
+                                thinking_config=types.ThinkingConfig(thinking_level="low"),
                             ),
                         )
                         duration = time.time() - start_time

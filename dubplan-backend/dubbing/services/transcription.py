@@ -26,7 +26,7 @@ class FeltivDownloadServerError(Exception):
         super().__init__(self.message)
 
 CHUNK_SECONDS = 300  # 5-minute chunks
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash"
 MAX_CHUNK_RETRIES = 3
 
 
@@ -1725,6 +1725,9 @@ def run_transcription_job(job_asset_id: str):
                         response = client.models.generate_content(
                             model=GEMINI_MODEL,
                             contents=[prompt, video_file],
+                            config=types.GenerateContentConfig(
+                                thinking_config=types.ThinkingConfig(thinking_level="low"),
+                            ),
                         )
                         chunk_transcript = (response.text or "").strip()
 

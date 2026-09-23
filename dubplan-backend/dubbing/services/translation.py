@@ -22,7 +22,10 @@ Dialogue to translate:
 {text}"""
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash",
         contents=prompt,
+        config=types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level="low"),
+        ),
     )
     return (response.text or "").strip()
