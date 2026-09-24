@@ -342,7 +342,7 @@ const ProjectDashboard = () => {
                     <Statistic title={<span className="text-xs text-gray-500 uppercase font-semibold">Characters</span>} value={characterList.length} />
                     <div className="mt-1">
                       <Text type="secondary" className="text-xs">
-                        {jobCastingList.length} assigned • {characterList.length - jobCastingList.length} remaining
+                        {jobCastingList.length} Cast • {characterList.length - jobCastingList.length} Remaining
                       </Text>
                     </div>
                   </Card>
@@ -363,9 +363,24 @@ const ProjectDashboard = () => {
 
                 <div className="h-full">
                   <Card size="small" className="h-full shadow-xs border-gray-100 flex flex-col justify-between">
-                    <Statistic title={<span className="text-xs text-gray-500 uppercase font-semibold">{estRecordingTitle}</span>} value={estRecordingValue} />
-                    <div className="mt-1">
-                      <Text type="secondary" className="text-[10px]">Based on characters & casting setup</Text>
+                    <Statistic title={<span className="text-xs text-gray-500 uppercase font-semibold">ESTIMATED RECORDING COST</span>} value={undefined} />
+                    <div className="mt-2 text-xs">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="font-bold">Total</span>
+                        <span>{costSummary?.total_estimated_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.total_estimated_cost) : '—'}</span>
+                      </div>
+                      <div className="flex justify-between text-gray-500">
+                        <span>Actor</span>
+                        <span>{costSummary?.actor_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.actor_cost) : '—'}</span>
+                      </div>
+                      <div className="flex justify-between text-gray-500">
+                        <span>Writer</span>
+                        <span>{costSummary?.writer_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.writer_cost) : '—'}</span>
+                      </div>
+                      <div className="flex justify-between text-gray-500">
+                        <span>Studio</span>
+                        <span>{costSummary?.studio_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.studio_cost) : '—'}</span>
+                      </div>
                     </div>
                   </Card>
                 </div>

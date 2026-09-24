@@ -1,9 +1,10 @@
 import os
+from google import genai
+from google.genai import types
 
 def translate_dialogue_text(text: str, source_lang: str, target_lang: str) -> str:
-    from google import genai
-
     api_key = os.environ.get("GEMINI_API_KEY")
+
     if not api_key:
         raise ValueError("GEMINI_API_KEY environment variable is not set")
 

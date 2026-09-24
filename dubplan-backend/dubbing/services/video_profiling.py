@@ -219,9 +219,9 @@ def analyze_chunk(idx: int, start_time: float, end_time: float, local_video_path
                 response_mime_type="application/json",
                 response_schema=CharacterAnalysisList,
                 thinking_config=types.ThinkingConfig(thinking_level="low"),
-            ),
                 temperature=0.2,
-            )
+            ),
+        )
         
         response_text = response.text
         data = json.loads(response_text)
