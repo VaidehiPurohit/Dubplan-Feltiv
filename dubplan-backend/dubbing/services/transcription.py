@@ -72,10 +72,15 @@ def _ffprobe_duration(path: str) -> float:
     return float(result.stdout.strip())
 
 
+from imageio_ffmpeg import get_ffmpeg_exe
+
+# ... (other imports)
+
 def _extract_mono_audio(video_path: str, out_audio_path: str):
+    ffmpeg_exe = get_ffmpeg_exe()
     subprocess.run(
         [
-            "ffmpeg", "-y",
+            ffmpeg_exe, "-y",
             "-i", video_path,
             "-vn",
             "-ac", "1",
@@ -87,9 +92,10 @@ def _extract_mono_audio(video_path: str, out_audio_path: str):
 
 
 def _extract_audio_clip(input_audio_path: str, start_sec: float, duration_sec: float, out_clip_path: str):
+    ffmpeg_exe = get_ffmpeg_exe()
     subprocess.run(
         [
-            "ffmpeg", "-y",
+            ffmpeg_exe, "-y",
             "-i", input_audio_path,
             "-ss", str(start_sec),
             "-t", str(duration_sec),

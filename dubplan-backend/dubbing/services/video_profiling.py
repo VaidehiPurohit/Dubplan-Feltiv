@@ -142,12 +142,17 @@ def download_video_if_needed(video_path_or_url: str) -> str:
             
     return video_path_or_url
 
+from imageio_ffmpeg import get_ffmpeg_exe
+
+# ... (other imports)
+
 def extract_video_clip(video_path: str, start_time: float, duration: float, output_path: str) -> bool:
     """Extracts a compressed, downscaled video chunk using FFmpeg."""
     print(f"[VIDEO] FFmpeg starting clip extraction for start_time={start_time}s", flush=True)
     try:
+        ffmpeg_exe = get_ffmpeg_exe()
         cmd = [
-            "ffmpeg", "-y",
+            ffmpeg_exe, "-y",
             "-ss", str(start_time),
             "-t", str(duration),
             "-i", video_path,
