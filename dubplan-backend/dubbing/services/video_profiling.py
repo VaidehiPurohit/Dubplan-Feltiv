@@ -217,7 +217,6 @@ def analyze_chunk(idx: int, start_time: float, end_time: float, local_video_path
             ),
                 temperature=0.2,
             )
-        )
         
         response_text = response.text
         data = json.loads(response_text)
