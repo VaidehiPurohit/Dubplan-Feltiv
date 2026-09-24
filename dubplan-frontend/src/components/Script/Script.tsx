@@ -781,7 +781,7 @@ const Script = () => {
                         value={provider}
                         onChange={(value) => setProvider(value as AiProvider)}
                         options={[
-                          { label: 'Gemini 2.5 Flash', value: 'gemini' },
+                          { label: 'Gemini 3.5 Flash/Flash Lite', value: 'gemini' },
                           { label: 'GPT-4', value: 'openai' },
                         ]}
                         disabled={parseMutation.isLoading || polling}

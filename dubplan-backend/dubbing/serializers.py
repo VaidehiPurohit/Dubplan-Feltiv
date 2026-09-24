@@ -41,7 +41,7 @@ class SeriesSerializer(_AutoSerializer):
     def get_project_count(self, obj):
         if hasattr(obj, "annotated_project_count"):
             return obj.annotated_project_count
-        return m.JobEpisodeMap.objects.filter(episode__series=obj).count()
+        return m.JobEpisodeMap.objects.filter(episode__series=obj).values('job').distinct().count()
 
     def create(self, validated_data):
         dub_language_ids = validated_data.pop("dub_language_ids", [])

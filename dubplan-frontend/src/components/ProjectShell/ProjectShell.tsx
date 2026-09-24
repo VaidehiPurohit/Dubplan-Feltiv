@@ -18,8 +18,7 @@ export type ProjectTabKey =
   | 'dialogues'
   | 'review'
   | 'casting'
-  | 'schedule'
-  | 'analytics';
+  | 'schedule';
 
 const TAB_ITEMS: { key: ProjectTabKey; label: string; path: string }[] = [
   { key: 'dashboard', label: 'Dashboard', path: '' },
@@ -28,7 +27,6 @@ const TAB_ITEMS: { key: ProjectTabKey; label: string; path: string }[] = [
   { key: 'casting', label: 'Casting', path: '/casting' },
   { key: 'review', label: 'Review', path: '/review' },
   { key: 'schedule', label: 'Schedule', path: '/schedule' },
-  { key: 'analytics', label: 'Analytics', path: '/analytics' },
 ];
 
 interface ProjectShellProps {
@@ -39,16 +37,15 @@ interface ProjectShellProps {
 
 const ProjectShell = ({ projectId, activeTab, children }: ProjectShellProps) => {
   const router = useRouter();
-  const { canViewCasting, canViewAnalytics } = useAuth();
+  const { canViewCasting } = useAuth();
   const { jobEpisodeMap } = useJobContext(projectId);
 
   const allowedTabs = useMemo(() => {
     return TAB_ITEMS.filter((tab) => {
       if (tab.key === 'casting') return canViewCasting;
-      if (tab.key === 'analytics') return canViewAnalytics;
       return true;
     });
-  }, [canViewCasting, canViewAnalytics]);
+  }, [canViewCasting]);
 
   const handleTabChange = (key: string) => {
     const tab = allowedTabs.find((item) => item.key === key);

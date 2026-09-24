@@ -145,7 +145,7 @@ class SeriesViewSet(SecuredModelViewSet):
         "dub_languages__language"
     ).annotate(
         annotated_episode_count=Count("episodes", distinct=True),
-        annotated_project_count=Count("episodes__job_maps", distinct=True)
+        annotated_project_count=Count("episodes__job_maps__job", distinct=True)
     )
     serializer_class = s.SeriesSerializer
     parser_classes = (MultiPartParser, FormParser, JSONParser)

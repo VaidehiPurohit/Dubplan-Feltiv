@@ -362,6 +362,8 @@ export default function SeriesDetailPage() {
         message.success('Episode added successfully.');
         queryClient.invalidateQueries(['episodes', seriesId]);
         queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
         setIsEpisodeModalOpen(false);
         episodeForm.resetFields();
         setAddEpisodeSeasonId(null);
@@ -369,26 +371,6 @@ export default function SeriesDetailPage() {
         setEpisodeCreationProgress(null);
       },
       onError: () => setEpisodeCreationProgress(null),
-    }
-  );
-
-  // 2. EDIT / UPDATE EPISODE MUTATION
-  const updateEpisode = useMutation(
-    (values: any) => apiInstance.patch(`dubbing/episode/${editingEpisode?.id}/`, {
-      episode_number: values.episode_number,
-      title: values.title,
-    }),
-    {
-      onSuccess: () => {
-        message.success('Episode updated successfully.');
-        queryClient.invalidateQueries(['episodes', seriesId]);
-        setIsEpisodeModalOpen(false);
-        setEditingEpisode(null);
-        episodeForm.resetFields();
-      },
-      onError: (err: any) => {
-        message.error(`Failed to update episode: ${err.message || 'Unknown error'}`);
-      }
     }
   );
 
@@ -400,6 +382,8 @@ export default function SeriesDetailPage() {
         message.success('Episode and all cascading project assets deleted successfully.');
         queryClient.invalidateQueries(['episodes', seriesId]);
         queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
       },
       onError: () => {
         message.error('Could not delete episode. Please check connections.');
@@ -444,6 +428,8 @@ export default function SeriesDetailPage() {
       onSuccess: () => {
         queryClient.invalidateQueries(['dub-languages', seriesId]);
         queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
         setIsDubLangModalOpen(false);
         dubLangForm.resetFields();
         setDubLangEpisodeSelection([]);
@@ -453,19 +439,14 @@ export default function SeriesDetailPage() {
     }
   );
 
-  const deleteProject = useMutation(
-    (id: string) => apiInstance.delete(`dubbing/job-episode-map/${id}/`),
-    {
-      onSuccess: () => queryClient.invalidateQueries(['job-episode-maps'])
-    }
-  );
-
   const removeDubLang = useMutation(
     (id: string) => apiInstance.delete(`dubbing/series-dub-language/${id}/`),
     {
       onSuccess: () => {
         queryClient.invalidateQueries(['dub-languages', seriesId]);
         queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
       }
     }
   );
@@ -483,6 +464,8 @@ export default function SeriesDetailPage() {
     {
       onSuccess: (data: any) => {
         queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
         const newProjId = data?.job_episode_map?.id;
         if (newProjId) {
           router.push(`/project/${newProjId}`);
@@ -537,6 +520,39 @@ export default function SeriesDetailPage() {
     });
     setIsEpisodeModalOpen(true);
   };
+
+  const deleteProject = useMutation(
+    (id: string) => apiInstance.delete(`core/dubbing_project/${id}/`),
+    {
+      onSuccess: () => {
+        message.success('Project deleted successfully.');
+        queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
+      },
+      onError: () => {
+        message.error('Could not delete project.');
+      }
+    }
+  );
+
+  const updateEpisode = useMutation(
+    (values: any) => apiInstance.put(`dubbing/episode/${values.id}/`, values),
+    {
+      onSuccess: () => {
+        message.success('Episode updated successfully.');
+        queryClient.invalidateQueries(['episodes', seriesId]);
+        queryClient.invalidateQueries(['job-episode-maps']);
+        queryClient.invalidateQueries(['series', seriesId]);
+        queryClient.invalidateQueries(['series']);
+        setIsEpisodeModalOpen(false);
+        episodeForm.resetFields();
+      },
+      onError: () => {
+        message.error('Could not update episode.');
+      }
+    }
+  );
 
   const handleFormFinish = (values: any) => {
     if (editingEpisode) {

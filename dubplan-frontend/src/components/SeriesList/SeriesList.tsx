@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
 import {
   Card,
   Empty,
@@ -42,6 +43,7 @@ import type { Series } from '../../types/series';
 import type { JobEpisodeMap } from '../../types/dubbing';
 import { useFavorites } from '../../hooks/useFavorites';
 import { useAuth } from '@contexts/AuthContext';
+import { EmptyStateCard } from '../Common/EmptyStateCard';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
@@ -113,6 +115,7 @@ function normalizeLanguages(payload: unknown): Language[] {
 }
 
 const SeriesList = () => {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { canManageProjects } = useAuth();
@@ -693,7 +696,15 @@ const SeriesList = () => {
               </div>
 
               {/* Grid of Project Cards */}
-              {filteredProjects.length === 0 ? (
+              {(selectedSeries?.project_count || 0) === 0 ? (
+                <EmptyStateCard
+                  icon={<ProjectOutlined />}
+                  title={selectedSeries.type === 'movie' ? "No dub projects yet" : "No episodes yet"}
+                  description={selectedSeries.type === 'movie' ? "Create your first dubbing project for this title." : "Add seasons and episodes to start building your dubbing workflow."}
+                  actionText="+ Set Up Content"
+                  onAction={() => router.push(`/series/${selectedSeries.id}`)}
+                />
+              ) : filteredProjects.length === 0 ? (
                 <Empty description={selectedSeries.type === 'movie' ? "No projects match the search or filter criteria." : "No episodes match the search or filter criteria. Create an episode and backfill languages to spin up projects!"} />
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">

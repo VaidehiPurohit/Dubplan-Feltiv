@@ -367,19 +367,7 @@ const ProjectDashboard = () => {
                     <div className="mt-2 text-xs">
                       <div className="flex justify-between items-center mb-1">
                         <span className="font-bold">Total</span>
-                        <span>{costSummary?.total_estimated_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.total_estimated_cost) : '—'}</span>
-                      </div>
-                      <div className="flex justify-between text-gray-500">
-                        <span>Actor</span>
-                        <span>{costSummary?.actor_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.actor_cost) : '—'}</span>
-                      </div>
-                      <div className="flex justify-between text-gray-500">
-                        <span>Writer</span>
-                        <span>{costSummary?.writer_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.writer_cost) : '—'}</span>
-                      </div>
-                      <div className="flex justify-between text-gray-500">
-                        <span>Studio</span>
-                        <span>{costSummary?.studio_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: job?.currency || 'INR' }).format(costSummary.studio_cost) : '—'}</span>
+                        <span>{costSummary?.total_estimated_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(costSummary.total_estimated_cost)) : '—'}</span>
                       </div>
                     </div>
                   </Card>
