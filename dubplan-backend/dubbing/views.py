@@ -19,6 +19,7 @@ from .services.casting import (
     actor_history_for_character,
 )
 from .services.scheduling import check_conflicts, schedule_session, available_slots
+from .services.deletion import delete_session_and_booking
 from .services.continuity import find_duplicate_candidates, merge_master_characters
 from core.permissions import HasProjectPermission
 from account.permissions import _get_role_code
@@ -383,13 +384,13 @@ class JobCastingViewSet(SecuredModelViewSet):
     filterset_fields = ["job", "actor", "status"]
 
     @action(detail=False, methods=["get"], url_path="auto-suggest")
-    def auto_suggest(self, request):
+    def auto_suggest(self, request, *args, **kwargs):
         """GET .../job-casting/auto-suggest/?job=<job_id>"""
         job = JobHeader.objects.get(pk=request.query_params["job"])
         return Response(auto_suggest_casting(job))
 
     @action(detail=False, methods=["post"], url_path="auto-inherit")
-    def auto_inherit(self, request):
+    def auto_inherit(self, request, *args, **kwargs):
         """
         POST .../job-casting/auto-inherit/ {job}
         Silently casts every character with continuity history the first
@@ -408,7 +409,7 @@ class JobCastingViewSet(SecuredModelViewSet):
         return Response(result)
 
     @action(detail=False, methods=["get"], url_path="actor-history")
-    def actor_history(self, request):
+    def actor_history(self, request, *args, **kwargs):
         """GET .../job-casting/actor-history/?character=<character_id>"""
         character = m.Character.objects.select_related("master_character").get(
             pk=request.query_params["character"]
@@ -416,15 +417,15 @@ class JobCastingViewSet(SecuredModelViewSet):
         return Response(actor_history_for_character(character.master_character))
 
     @action(detail=False, methods=["post"])
-    def assign(self, request):
-        """POST .../job-casting/assign/ {job, character, actor, cost_per_line?}"""
+    def assign(self, request, *args, **kwargs):
+        """POST .../job-casting/assign/ {job, character, actor, negotiated_rate?}"""
         data = request.data
         job = JobHeader.objects.get(pk=data["job"])
         character = m.Character.objects.get(pk=data["character"])
         actor = m.Actor.objects.get(pk=data["actor"])
         casting = assign_casting(
             job, character, actor,
-            cost_per_line=data.get("cost_per_line"),
+            cost_per_line=data.get("negotiated_rate"),
             estimated_lines=data.get("estimated_lines"),
         )
 
@@ -437,7 +438,7 @@ class JobCastingViewSet(SecuredModelViewSet):
         return Response(s.JobCastingSerializer(casting).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["get"], url_path="reuse-status")
-    def reuse_status_view(self, request):
+    def reuse_status_view(self, request, *args, **kwargs):
         """GET .../job-casting/reuse-status/?job=<job_id>"""
         job = JobHeader.objects.get(pk=request.query_params["job"])
         return Response(reuse_status(job))
@@ -473,16 +474,23 @@ class StudioBookingViewSet(SecuredModelViewSet):
     serializer_class = s.StudioBookingSerializer
     filterset_fields = ["room", "job", "booking_status"]
 
+    def perform_destroy(self, instance):
+        delete_session_and_booking(booking=instance)
+
     @action(detail=False, methods=["post"], url_path="check-conflicts")
     def check_conflicts_view(self, request):
         """POST {room, booking_date, start_time, end_time, actor?, session_id?} -> {conflicts: [...]}"""
         data = request.data
-        room = m.StudioRoom.objects.get(pk=data["room"])
-        actor = m.Actor.objects.get(pk=data["actor"]) if data.get("actor") else None
-        
-        booking_date = dt.date.fromisoformat(data["booking_date"])
-        start_time = dt.time.fromisoformat(data["start_time"])
-        end_time = dt.time.fromisoformat(data["end_time"])
+        try:
+            room = m.StudioRoom.objects.get(pk=data["room"])
+            actor = m.Actor.objects.get(pk=data["actor"]) if data.get("actor") else None
+            
+            booking_date = dt.date.fromisoformat(data["booking_date"])
+            start_time = dt.time.fromisoformat(data["start_time"])
+            end_time = dt.time.fromisoformat(data["end_time"])
+        except Exception as e:
+            print(f"[DEBUG] check_conflicts_view parsing error: {e}")
+            raise ValidationError({"detail": f"Invalid scheduling data format: {e}"})
 
         # Core Validations
         if booking_date < dt.date.today():
@@ -504,14 +512,19 @@ class StudioBookingViewSet(SecuredModelViewSet):
         if session_id:
             try:
                 session = m.RecordingSession.objects.get(pk=session_id)
-                booking = m.StudioBooking.objects.filter(
-                    job=session.job,
-                    booking_date=session.scheduled_date,
-                    start_time=session.start_time,
-                    end_time=session.end_time,
-                ).first()
-                if booking:
-                    exclude_booking_id = booking.pk
+                # Use the new direct link if it exists
+                if hasattr(session, 'studio_booking') and session.studio_booking:
+                    exclude_booking_id = session.studio_booking.pk
+                else:
+                    # Fallback for old sessions without direct link
+                    booking = m.StudioBooking.objects.filter(
+                        job=session.job,
+                        booking_date=session.scheduled_date,
+                        start_time=session.start_time,
+                        end_time=session.end_time,
+                    ).first()
+                    if booking:
+                        exclude_booking_id = booking.pk
             except m.RecordingSession.DoesNotExist:
                 pass
 
@@ -600,23 +613,14 @@ class StudioBookingViewSet(SecuredModelViewSet):
             ).total_seconds() / 3600
 
             # Studio Cost
-            studio_hourly_cost = float(room.hourly_cost or 0)
-            studio_cost = studio_hourly_cost * duration_hours
+            studio_cost = float(PricingService.calculate_studio_cost(room, duration_hours))
 
             # Actor Cost
             actor_cost = 0.0
-            if actor:
-                casting_query = m.JobCasting.objects.filter(job=job, actor=actor)
-                if character:
-                    casting_query = casting_query.filter(character=character)
-                casting = casting_query.first()
-                if casting and casting.project_rate is not None:
-                    actor_hourly_rate = float(casting.project_rate)
-                elif actor.cost_per_hour is not None:
-                    actor_hourly_rate = float(actor.cost_per_hour)
-                else:
-                    actor_hourly_rate = 0.0
-                actor_cost = actor_hourly_rate * duration_hours
+            if actor and character:
+                casting = m.JobCasting.objects.filter(job=job, character=character, actor=actor).first()
+                if casting:
+                    actor_cost = PricingService.calculate_actor_cost(casting, duration_hours)
 
             total_cost = studio_cost + actor_cost
 
@@ -665,6 +669,10 @@ class StudioBookingViewSet(SecuredModelViewSet):
                 character=character,
                 notes=notes,
             )
+            # Link them directly
+            booking.session = session
+            booking.save()
+            
             for asset in JobAsset.objects.filter(job=job):
                 advance_stage(asset, "P002", status="completed", remarks=f"Session scheduled at {room}")
             return Response(
@@ -680,6 +688,9 @@ class RecordingSessionViewSet(SecuredModelViewSet):
     queryset = m.RecordingSession.objects.all()
     serializer_class = s.RecordingSessionSerializer
     filterset_fields = ["job", "studio", "status"]
+
+    def perform_destroy(self, instance):
+        delete_session_and_booking(session=instance)
 
     @action(detail=True, methods=["post"])
     def feedback(self, request, pk=None):

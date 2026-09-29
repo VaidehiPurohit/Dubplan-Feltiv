@@ -145,7 +145,7 @@ def assign_casting(job, character, actor, cost_per_line=None, estimated_lines=No
         defaults={
             "actor": actor,
             "is_reused": is_reused,
-            "project_rate": cost_per_line,
+            "negotiated_rate": cost_per_line,
             "status": "assigned",
         },
     )
@@ -176,7 +176,7 @@ def reuse_status(job):
             "cast_actor_id": str(casting.actor_id) if casting else None,
             "cast_actor_name": casting.actor.name if casting else None,
             "is_reused": casting.is_reused if casting else False,
-            "project_rate": float(casting.project_rate) if (casting and casting.project_rate is not None) else None,
+            "negotiated_rate": float(casting.negotiated_rate) if (casting and casting.negotiated_rate is not None) else None,
             "history_count": LanguageCharacterActorHistory.objects.filter(
                 master_character=character.master_character
             ).count()

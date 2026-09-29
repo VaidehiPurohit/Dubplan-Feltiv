@@ -54,17 +54,15 @@ def check_conflicts(room, booking_date, start_time, end_time, actor=None, exclud
             conflicts.append(
                 f"{start_time}-{end_time} is outside {room.room_name}'s configured hours for {day_code} (warning only)"
             )
+from dubbing.models import RoomAvailability, StudioBooking, RecordingSession, SessionParticipant, JobCasting
+from dubbing.services.pricing import PricingService
 
-    return conflicts
-
-
+DAY_CODES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+...
 @transaction.atomic
 def schedule_session(room, job, booking_date, start_time, end_time, actor=None, character=None, notes=None):
     """
-    Creates a StudioBooking + matching RecordingSession together. Does NOT
-    block on conflicts (real-world scheduling often needs to override a
-    warning) — callers should call check_conflicts() first and surface them
-    to the user, then call this once confirmed.
+    Creates a StudioBooking + matching RecordingSession together.
     """
     duration_hours = (
         datetime.combine(booking_date, end_time) - datetime.combine(booking_date, start_time)
@@ -74,24 +72,16 @@ def schedule_session(room, job, booking_date, start_time, end_time, actor=None, 
     studio_hourly_cost = float(room.hourly_cost or 0)
     studio_cost = studio_hourly_cost * duration_hours
 
-    # Actor Cost (strictly hourlyRate * duration_hours)
+    # Actor Cost (using PricingService)
     actor_cost = 0.0
-    if actor:
-        casting_query = JobCasting.objects.filter(job=job, actor=actor)
-        if character:
-            casting_query = casting_query.filter(character=character)
-        
-        casting = casting_query.first()
-        if casting and casting.project_rate is not None:
-            actor_hourly_rate = float(casting.project_rate)
-        elif actor.cost_per_hour is not None:
-            actor_hourly_rate = float(actor.cost_per_hour)
-        else:
-            actor_hourly_rate = 0.0
-        
-        actor_cost = actor_hourly_rate * duration_hours
+    if actor and character:
+        casting = JobCasting.objects.filter(job=job, character=character, actor=actor).first()
+        if casting:
+            rate = float(PricingService.get_negotiated_rate(casting))
+            actor_cost = rate * duration_hours
 
     total_cost = studio_cost + actor_cost
+
 
     booking = StudioBooking.objects.create(
         room=room,

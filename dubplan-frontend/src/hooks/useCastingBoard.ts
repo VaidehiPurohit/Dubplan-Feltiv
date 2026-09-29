@@ -31,7 +31,7 @@ export interface AssignCastingPayload {
   job: string;
   character: string;
   actor: string;
-  cost_per_line?: number;
+  negotiated_rate?: number;
 }
 
 // This is a plain "casting board" data hook, not a job-context resolver (see

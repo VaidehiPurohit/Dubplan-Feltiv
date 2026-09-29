@@ -128,8 +128,6 @@ class SeriesMasterCharacterLinkSerializer(_AutoSerializer):
 class CharacterSerializer(_AutoSerializer):
     class Meta(_AutoSerializer.Meta):
         model = m.Character
-        # Financial fields to hide from Standard Users
-        financial_fields = ['estimated_cost']
 
 
 class DialogueTranslationVersionSerializer(_AutoSerializer):
@@ -223,7 +221,7 @@ class JobCastingSerializer(_AutoSerializer):
     class Meta(_AutoSerializer.Meta):
         model = m.JobCasting
         # Financial fields to hide from Standard Users
-        financial_fields = ['project_rate']
+        financial_fields = ['negotiated_rate']
 
 
 class StudioSerializer(_AutoSerializer):

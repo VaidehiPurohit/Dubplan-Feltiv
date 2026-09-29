@@ -54,6 +54,7 @@ import { useJobContext } from '@hooks/useJobContext';
 import { ProjectShell } from '@components/ProjectShell';
 import { useAuth } from '@contexts/AuthContext';
 import DialogueCompletionTracker from './DialogueCompletionTracker';
+import { ScheduleModal } from './ScheduleModal';
 import type {
   Actor,
   AvailabilitySlot,
@@ -857,197 +858,31 @@ const Schedule = () => {
       )}
 
       {/* SCHEDULE SESSION MODAL (RESTORED TO PREVIOUS UX) */}
-      <Modal
-        title={editingSession ? "Edit Recording Session" : "Schedule Recording Session"}
+      <ScheduleModal
         open={isScheduleModalOpen}
         onCancel={() => setIsScheduleModalOpen(false)}
-        onOk={() => form.submit()}
-        okText={editingSession ? "Save Session" : "Schedule Session"}
+        form={form}
+        onFinish={handleFinish}
+        editingSession={editingSession}
         confirmLoading={checkConflictsMutation.isLoading || scheduleSessionMutation.isLoading}
-        width={620}
-        destroyOnClose
-      >
-        <Form<BookingFormValues>
-          form={form}
-          layout="vertical"
-          onFinish={handleFinish}
-        >
-          {/* 3. MULTI-CHARACTER CASTING PLACEMENTS (RESTORED LEGACY UX) */}
-          <Form.Item 
-            name="job_casting_ids" 
-            label="Casting Placements" 
-            rules={[{ required: true, message: 'Please select at least one casting placement' }]}
-            tooltip="Search and select multiple Character ↔ Actor assignments for group recording or crowd dubbing"
-          >
-            <Select 
-              showSearch 
-              placeholder="Add another character..." 
-              value={undefined} // Always empty to show placeholder
-              onChange={(value: string) => {
-                if (!selectedCastingIds.includes(value)) {
-                  const next = [...selectedCastingIds, value];
-                  setSelectedCastingIds(next);
-                  form.setFieldsValue({ job_casting_ids: next });
-                }
-              }}
-              optionFilterProp="label"
-              size="small"
-              className="w-full"
-            >
-              {jobCastings
-                .filter(jc => !selectedCastingIds.includes(jc.id))
-                .map(jc => (
-                  <Option key={jc.id} value={jc.id} label={`${characterMap.get(jc.character) ?? '—'} ↔ ${actorMap.get(jc.actor) ?? '—'}`}>
-                    {characterMap.get(jc.character) ?? '—'} ↔ {actorMap.get(jc.actor) ?? '—'}
-                  </Option>
-                ))}
-            </Select>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {selectedCastingIds.map((jcId) => {
-                const jc = jobCastings.find(c => c.id === jcId);
-                if (!jc) return null;
-                const charName = characterMap.get(jc.character) ?? '—';
-                const actorName = actorMap.get(jc.actor) ?? '—';
-                return (
-                  <Tag
-                    key={jcId}
-                    closable
-                    onClose={() => {
-                      const next = selectedCastingIds.filter(id => id !== jcId);
-                      setSelectedCastingIds(next);
-                      form.setFieldsValue({ job_casting_ids: next });
-                    }}
-                    className="text-xs py-0.5 leading-none"
-                  >
-                    {charName} ↔ {actorName}
-                  </Tag>
-                );
-              })}
-            </div>
-          </Form.Item>
-
-          <Row gutter={16}>
-            <Col xs={24} sm={12}>
-              <Form.Item name="studio_id" label="Studio" rules={[{ required: true, message: 'Please select a studio' }]}>
-                <Select placeholder="Select studio" onChange={handleStudioChange} loading={studiosLoading} value={studioId}>
-                  {studios.map(s => (
-                    <Option key={s.id} value={s.id}>{s.name}</Option>
-                  ))}
-                </Select>
-              </Form.Item>
-            </Col>
-            <Col xs={24} sm={12}>
-              <Form.Item name="room_id" label="Sound-booth / Room" rules={[{ required: true, message: 'Please select a booth' }]}>
-                <Select placeholder="Select booth" disabled={!studioId} onChange={setRoomId} value={roomId} loading={roomsLoading}>
-                  {rooms.map(r => (
-                    <Option key={r.id} value={r.id}>{r.room_name}</Option>
-                  ))}
-                </Select>
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col xs={24} sm={8}>
-              <Form.Item
-                name="booking_date"
-                label="Date"
-                rules={[{ required: true, message: 'Please pick a date' }]}
-              >
-                <DatePicker
-                  style={{ width: '100%' }}
-                  disabledDate={(current) => current.isBefore(dayjs().startOf('day'))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={12} sm={8}>
-              <Form.Item
-                name="start_time"
-                label="Start time"
-                rules={[{ required: true, message: 'Please pick a start time' }]}
-              >
-                <EditableTimePicker style={{ width: '100%' }} minuteStep={15} />
-              </Form.Item>
-            </Col>
-            <Col xs={12} sm={8}>
-              <Form.Item
-                name="end_time"
-                label="End time"
-                rules={[{ required: true, message: 'Please pick an end time' }]}
-              >
-                <EditableTimePicker style={{ width: '100%' }} minuteStep={15} />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item name="notes" label="Notes / Participants">
-            <TextArea rows={2} placeholder="Add special instructions, session participants, vocal adjustments..." />
-          </Form.Item>
-
-          {/* 4 & 5. RESTORE LIVE STUDIO AVAILABILITY PREVIEW CARD */}
-          {liveAvailabilityDetails && (
-            <Card 
-              size="small" 
-              type="inner" 
-              title={<span className="text-xs font-bold text-gray-500 uppercase">Live Studio Availability Preview ({liveAvailabilityDetails.roomName})</span>} 
-              className="mb-3 bg-slate-50 border-gray-100"
-            >
-              <Row gutter={16} className="text-xs leading-normal">
-                <Col span={8}>
-                  <span className="text-gray-400 block font-medium mb-0.5">Operating Hours:</span>
-                  <span className="font-semibold text-gray-800">{liveAvailabilityDetails.workingHours}</span>
-                </Col>
-                <Col span={8}>
-                  <span className="text-gray-400 block font-medium mb-0.5">Booked Slots:</span>
-                  <div className="space-y-0.5">
-                    {liveAvailabilityDetails.bookedRanges.length === 0 ? (
-                      <span className="text-gray-400 italic">No bookings today</span>
-                    ) : (
-                      liveAvailabilityDetails.bookedRanges.map((range, idx) => (
-                        <Tag color="volcano" key={idx} className="text-[10px] leading-none px-1 py-0.5 !m-0 block w-fit">
-                          {formatHm(range.start_time)} – {formatHm(range.end_time)}
-                        </Tag>
-                      ))
-                    )}
-                  </div>
-                </Col>
-                <Col span={8}>
-                  <span className="text-gray-400 block font-medium mb-0.5">Availability Status:</span>
-                  <Tag color={liveAvailabilityDetails.hasBookings ? 'orange' : 'green'} className="text-[10px] leading-none px-2 py-0.5 !m-0">
-                    {liveAvailabilityDetails.hasBookings ? 'Partially Booked' : 'Fully Available'}
-                  </Tag>
-                </Col>
-              </Row>
-            </Card>
-          )}
-
-          {/* Dynamic Cost Preview card inside scheduling modal */}
-          {roomId && (
-            <Card size="small" type="inner" title={<span className="text-xs font-bold text-gray-500 uppercase">Estimated pricing preview</span>} className="mb-2.5">
-              <Descriptions column={2} size="small" bordered className="text-xs">
-                <Descriptions.Item label="Session Duration" span={2}>
-                  {costPreview.durationHours.toFixed(2)} hrs
-                </Descriptions.Item>
-                <Descriptions.Item label="Actor Rate" span={2}>
-                  {!costPreview.hasCharacter
-                    ? 'Select character(s) to view rate'
-                    : costPreview.hasRate
-                    ? costPreview.actorRates.map(r => formatCost(r, selectedStudio?.currency) + '/hr').join(' + ')
-                    : 'No negotiated rate found for some selected characters'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Studio Rate" span={2}>
-                  {selectedRoom?.hourly_cost != null
-                    ? `${formatCost(selectedRoom.hourly_cost, selectedStudio?.currency)}/hr`
-                    : 'Room has no hourly cost configured'}
-                </Descriptions.Item>
-                <Descriptions.Item label="Total Estimate" span={2}>
-                  <Text strong className="text-green-700">{formatCost(costPreview.total, selectedStudio?.currency)}</Text>
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-          )}
-        </Form>
-      </Modal>
+        jobCastings={jobCastings}
+        selectedCastingIds={selectedCastingIds}
+        setSelectedCastingIds={setSelectedCastingIds}
+        characterMap={characterMap}
+        actorMap={actorMap}
+        studios={studios}
+        studiosLoading={studiosLoading}
+        rooms={rooms}
+        roomsLoading={roomsLoading}
+        studioId={studioId}
+        roomId={roomId}
+        handleStudioChange={handleStudioChange}
+        setRoomId={setRoomId}
+        liveAvailabilityDetails={liveAvailabilityDetails}
+        costPreview={costPreview}
+        selectedStudio={selectedStudio}
+        selectedRoom={selectedRoom}
+      />
 
       {/* FEEDBACK MODAL */}
       <Modal

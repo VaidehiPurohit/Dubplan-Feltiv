@@ -220,8 +220,8 @@ const Characters = () => {
     if (canManageProjects) {
       cols.push(
         {
-          title: 'Base Rate',
-          key: 'base_rate',
+          title: 'Default Rate',
+          key: 'default_rate',
           align: 'right',
           render: (_, record) => {
             const casting = castings.find((c) => c.character === record.id);
@@ -230,11 +230,16 @@ const Characters = () => {
           },
         },
         {
-          title: 'Est. Cost',
-          key: 'est_cost',
+          title: 'Negotiated Rate',
+          key: 'negotiated_rate',
           align: 'right',
           render: (_, record) => {
-            return record.estimated_cost != null ? `₹${record.estimated_cost.toLocaleString()}` : '—';
+            const casting = castings.find((c) => c.character === record.id);
+            if (casting?.negotiated_rate != null) {
+              return `₹${casting.negotiated_rate}/hr`;
+            }
+            const assignedActor = casting ? actors.find((a: Actor) => a.id === casting.actor) : null;
+            return assignedActor?.cost_per_hour != null ? `₹${assignedActor.cost_per_hour}/hr` : '—';
           },
         }
       );
@@ -494,8 +499,10 @@ const Characters = () => {
                                 </div>
                                 {canManageProjects && (
                                   <div className="text-[10px] text-gray-500 flex justify-between items-center pt-0.5">
-                                    <span>Base Rate:</span>
-                                    <span className="font-bold text-gray-700">₹{assignedActor?.cost_per_hour || '—'}/hr</span>
+                                    <span>Negotiated Rate:</span>
+                                    <span className="font-bold text-gray-700">
+                                      ₹{casting.negotiated_rate ?? assignedActor?.cost_per_hour ?? '—'}/hr
+                                    </span>
                                   </div>
                                 )}
                               </div>
@@ -520,16 +527,7 @@ const Characters = () => {
                                 )}
                               </div>
                             )}
-
-                            {/* Estimated Cost compactly */}
-                            {canManageProjects && character.estimated_cost != null && (
-                              <div className="text-[11px] text-gray-500 pt-2 border-t border-t-gray-100/70 flex justify-between items-center">
-                                <span>Est. Cost:</span>
-                                <span className="font-bold text-green-700">₹{character.estimated_cost.toLocaleString()}</span>
-                              </div>
-                            )}
                           </div>
-
                           {/* Snug Action Buttons at bottom-right corner */}
                           <div className="flex justify-end gap-1.5 pt-2 border-t border-t-gray-100/50 mt-2">
                             <Tooltip title="View Details">
@@ -552,7 +550,7 @@ const Characters = () => {
                               </Tooltip>
                             )}
                           </div>
-                        </Card>
+                          </Card>
                       </Col>
                     );
                   })}

@@ -189,9 +189,6 @@ class Character(CustomTimeStampedModel):
     emotional_intensity = models.CharField(max_length=50, null=True, blank=True)
     dialogue_count = models.PositiveIntegerField(default=0)
     word_count = models.PositiveIntegerField(default=0)
-    estimated_duration = models.FloatField(null=True, blank=True)
-    estimated_session_time = models.FloatField(null=True, blank=True)
-    estimated_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     role_type = models.CharField(max_length=50, null=True, blank=True)
     is_narrator = models.BooleanField(default=False)
     has_songs = models.BooleanField(default=False)
@@ -436,7 +433,7 @@ class JobCasting(CustomTimeStampedModel):
     is_reused = models.BooleanField(default=False)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="proposed")
     notes = models.TextField(null=True, blank=True)
-    project_rate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    negotiated_rate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
     class Meta:
         unique_together = ("job", "character")
@@ -519,6 +516,9 @@ class StudioBooking(CustomTimeStampedModel):
     duration_hours = models.FloatField(null=True, blank=True)
     total_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     booking_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="tentative")
+    session = models.OneToOneField(
+        'dubbing.RecordingSession', on_delete=models.SET_NULL, null=True, blank=True, related_name="studio_booking"
+    )
     notes = models.TextField(null=True, blank=True)
 
     class Meta:

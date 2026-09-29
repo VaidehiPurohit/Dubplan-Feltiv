@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Alert, Button, Card, InputNumber, Popover, Select, Space, Spin, Tag, Typography, Popconfirm, message } from 'antd';
-import { CheckCircleFilled, SyncOutlined, DeleteOutlined, CustomerServiceOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, SyncOutlined, DeleteOutlined, CustomerServiceOutlined, EditOutlined, CheckOutlined, CloseOutlined, CalendarOutlined } from '@ant-design/icons';
 import type { Actor, ActorWarning } from '../../types/dubbing';
 import type { CastingBoardRow } from '@hooks/useCastingBoard';
 import { useActorHistory } from '@hooks/useCastingBoard';
@@ -87,6 +87,7 @@ interface CastingCharacterRowProps {
   hasAssignError: boolean;
   onAssign: (payload: { job: string; character: string; actor: string; cost_per_line?: number }) => void;
   onUnassign: (payload: { castingId: string; characterId: string }) => void;
+  onSchedule?: (castingId: string) => void;
 }
 
 const CastingCharacterRow = ({
@@ -98,6 +99,7 @@ const CastingCharacterRow = ({
   hasAssignError,
   onAssign,
   onUnassign,
+  onSchedule,
 }: CastingCharacterRowProps) => {
   const { canManageProjects } = useAuth();
   const { character, suggestion, reuseStatus } = row;
@@ -218,6 +220,17 @@ const CastingCharacterRow = ({
             <ActorWarningTag warning={reuseStatus?.actor_warning} />
             
             {/* Inline edit and delete buttons */}
+            {canManageProjects && reuseStatus?.casting_id && !isEditing && onSchedule && (
+              <Button
+                type="text"
+                size="small"
+                icon={<CalendarOutlined className="text-xs text-amber-600 hover:text-amber-700" />}
+                onClick={() => onSchedule(reuseStatus.casting_id!)}
+                className="!h-auto !py-0 !px-1"
+                title="Schedule session for this casting"
+              />
+            )}
+
             {canManageProjects && !isEditing && (
               <Button
                 type="text"

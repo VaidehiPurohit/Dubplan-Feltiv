@@ -125,23 +125,13 @@ const CharacterDetailDialog = ({ open, character, onClose }: CharacterDetailDial
           )}
 
           {/* SECTION 2: METRIC STATISTICS GROUP */}
-          <div className={canManageProjects ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
+          <div className="grid grid-cols-2 gap-3">
             <Card size="small" className="shadow-xs border-gray-100" bodyStyle={{ padding: '10px 12px' }}>
               <Statistic title={<span className="text-[10px] text-gray-400 font-bold uppercase block">Lines count</span>} value={character.dialogue_count} />
             </Card>
             <Card size="small" className="shadow-xs border-gray-100" bodyStyle={{ padding: '10px 12px' }}>
               <Statistic title={<span className="text-[10px] text-gray-400 font-bold uppercase block">Word Count</span>} value={character.word_count} />
             </Card>
-            {canManageProjects && (
-              <Card size="small" className="shadow-xs border-gray-100" bodyStyle={{ padding: '10px 12px' }}>
-                <Statistic 
-                  title={<span className="text-[10px] text-gray-400 font-bold uppercase block">Est. Cost</span>} 
-                  value={character.estimated_cost ?? '—'} 
-                  precision={character.estimated_cost != null ? 2 : undefined} 
-                  prefix={character.estimated_cost != null ? '₹' : ''}
-                />
-              </Card>
-            )}
           </div>
 
           {/* SECTION 3: DIALOGUE LINES GROUP */}

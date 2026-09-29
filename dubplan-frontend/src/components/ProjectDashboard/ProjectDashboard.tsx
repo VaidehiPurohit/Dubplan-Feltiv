@@ -14,6 +14,7 @@ import {
   Tag,
   Typography,
   Button,
+  Collapse,
 } from 'antd';
 import { CheckCircleFilled, ClockCircleOutlined, CustomerServiceOutlined } from '@ant-design/icons';
 import Link from 'next/link';
@@ -215,21 +216,12 @@ const ProjectDashboard = () => {
   const perCharacterCost = costSummary?.per_character ?? [];
   const timeTracking = costSummary?.time_tracking;
   
-  const fallbackEstimatedCost = characterList.reduce(
-    (sum, c) => sum + (c.estimated_cost !== null && c.estimated_cost !== undefined ? Number(c.estimated_cost) : 0),
-    0
-  );
   const estRecordingIsDuration = canManageProjects ? (!!timeTracking && timeTracking.total_estimated_minutes > 0) : true;
   const estRecordingTitle = estRecordingIsDuration ? 'Est. Recording Time' : 'Est. Recording Cost';
   
-  const rawTotalEstimatedCost = canManageProjects ? (costSummary?.total_estimated_cost ?? fallbackEstimatedCost) : 0;
-  const totalEstimatedCost = typeof rawTotalEstimatedCost === 'number' ? rawTotalEstimatedCost : Number(rawTotalEstimatedCost || 0);
-
   const estRecordingValue = estRecordingIsDuration
     ? (timeTracking ? formatMinutes(timeTracking.total_estimated_minutes) : '—')
-    : isNaN(totalEstimatedCost) || totalEstimatedCost === 0
-    ? 'Not enough data to estimate'
-    : `₹${totalEstimatedCost.toFixed(2)}`;
+    : 'Not enough data to estimate';
 
   const completedSessionCount = sessionsList.filter((s) => s.status === 'completed').length;
   const scheduledSessionCount = sessionsList.filter((s) => s.status === 'scheduled').length;
@@ -363,12 +355,23 @@ const ProjectDashboard = () => {
 
                 <div className="h-full">
                   <Card size="small" className="h-full shadow-xs border-gray-100 flex flex-col justify-between">
-                    <Statistic title={<span className="text-xs text-gray-500 uppercase font-semibold">ESTIMATED RECORDING COST</span>} value={undefined} />
+                    <Statistic 
+                      title={<span className="text-xs text-gray-500 uppercase font-semibold">Total Project Cost</span>} 
+                      value={costSummary?.total_actual_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(costSummary.total_actual_cost)) : '—'}
+                    />
                     <div className="mt-2 text-xs">
-                      <div className="flex justify-between items-center mb-1">
-                        <span className="font-bold">Total</span>
-                        <span>{costSummary?.total_estimated_cost ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(costSummary.total_estimated_cost)) : '—'}</span>
-                      </div>
+                      <Collapse bordered={false} size="small" className="bg-transparent">
+                        <Collapse.Panel header="Cost Breakdown" key="1" className="!p-0">
+                          <div className="flex justify-between items-center mb-1">
+                            <span className="text-gray-500">Actor Cost</span>
+                            <span className="font-medium">₹{costSummary?.actor_cost?.toLocaleString() ?? '0'}</span>
+                          </div>
+                          <div className="flex justify-between items-center">
+                            <span className="text-gray-500">Studio Cost</span>
+                            <span className="font-medium">₹{costSummary?.studio_cost?.toLocaleString() ?? '0'}</span>
+                          </div>
+                        </Collapse.Panel>
+                      </Collapse>
                     </div>
                   </Card>
                 </div>

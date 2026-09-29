@@ -93,7 +93,6 @@ export interface Character {
   master_character: string | null;
   master_match_method: string | null;
   master_match_confidence: number | null;
-  estimated_cost: number | string | null;
   appearance?: string | null;
   clothing?: string | null;
   video_confidence?: number | null;
@@ -190,7 +189,8 @@ export interface JobCasting {
   is_reused: boolean;
   status: 'proposed' | 'assigned' | 'confirmed' | 'recorded' | 'completed';
   notes: string | null;
-  project_rate: number | null;
+  negotiated_rate: number | null;
+  project_rate?: number | null;
 }
 
 export interface CastingSuggestion {
@@ -337,13 +337,13 @@ export interface CostSummaryRow {
   actor_name: string;
   dialogue_count: number;
   rate_per_line: number;
-  estimated_cost: number | string;
 }
 
 export interface JobCostSummary {
   job_id: string;
-  total_estimated_cost: number | string;
   total_actual_cost: number | string;
+  actor_cost: number;
+  studio_cost: number;
   total_characters_cast: number;
   per_character: CostSummaryRow[];
   time_tracking: { total_estimated_minutes: number; total_actual_minutes: number };
