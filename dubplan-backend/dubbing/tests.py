@@ -223,7 +223,7 @@ class SchedulingCostCalculationTestCase(TestCase):
             job=self.job,
             actor=self.actor,
             character=character,
-            project_rate=2000.00,
+            negotiated_rate=2000.00,
             status="assigned"
         )
 

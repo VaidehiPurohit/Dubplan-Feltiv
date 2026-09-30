@@ -1,5 +1,6 @@
 from rest_framework import viewsets, status, filters
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -23,6 +24,7 @@ from .services.deletion import delete_session_and_booking
 from .services.continuity import find_duplicate_candidates, merge_master_characters
 from core.permissions import HasProjectPermission
 from account.permissions import _get_role_code
+from dubbing.services import PricingService
 
 
 class SecuredModelViewSet(viewsets.ModelViewSet):
@@ -736,3 +738,72 @@ class EstimationLogViewSet(SecuredModelViewSet):
     queryset = m.EstimationLog.objects.all()
     serializer_class = s.EstimationLogSerializer
     filterset_fields = ["job", "character"]
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def pricing_preview_api(request):
+    """
+    Unified backend pricing preview endpoint using PricingService.calculate_session_costs.
+    """
+    data = request.data
+    job_casting_ids = data.get('job_casting_ids', [])
+    room_id = data.get('room_id')
+    start_time = data.get('start_time')
+    end_time = data.get('end_time')
+    estimated_duration = data.get('estimated_duration')
+
+    duration_hours = 0.0
+    if start_time and end_time:
+        from datetime import datetime
+        fmt = '%H:%M:%S' if len(str(start_time)) >= 8 else '%H:%M'
+        try:
+            t1 = datetime.strptime(str(start_time)[:8], fmt)
+            t2 = datetime.strptime(str(end_time)[:8], fmt)
+            duration_hours = (t2 - t1).total_seconds() / 3600.0
+        except Exception:
+            duration_hours = 0.0
+    if duration_hours <= 0 and estimated_duration:
+        duration_hours = float(estimated_duration) / 60.0
+    if duration_hours <= 0:
+        duration_hours = 4.0
+
+    room = m.StudioRoom.objects.filter(pk=room_id).first() if room_id else None
+
+    job = None
+    if job_casting_ids:
+        first_casting = m.JobCasting.objects.filter(pk=job_casting_ids[0]).first()
+        if first_casting:
+            job = first_casting.job
+
+    class DummySession:
+        def __init__(self, job_obj, casting_ids, room_obj, dur_hours):
+            self.id = 'preview'
+            self.job = job_obj
+            self.job_id = job_obj.pk if job_obj else None
+            self.estimated_duration = dur_hours * 60.0
+            self.studio_booking = type('DummyBooking', (), {'room': room_obj})() if room_obj else None
+            self.studio = room_obj.studio if room_obj and hasattr(room_obj, 'studio') else None
+            self.actor = None
+            self.character = None
+            self.notes = f"Ensemble Castings: {','.join(casting_ids)}" if casting_ids else ""
+            self.participants = type('DummyManager', (), {
+                'exists': lambda: bool(casting_ids),
+                'all': lambda: [
+                    type('DummyP', (), {
+                        'character': m.JobCasting.objects.filter(pk=jc_id).first().character if m.JobCasting.objects.filter(pk=jc_id).exists() else None,
+                        'actor': m.JobCasting.objects.filter(pk=jc_id).first().actor if m.JobCasting.objects.filter(pk=jc_id).exists() else None,
+                    }) for jc_id in casting_ids if m.JobCasting.objects.filter(pk=jc_id).exists()
+                ]
+            })()
+
+    dummy_session = DummySession(job, job_casting_ids, room, duration_hours)
+    costs = PricingService.calculate_session_costs(dummy_session)
+
+    return Response({
+        'actor_cost': costs['actor_cost'],
+        'studio_cost': costs['studio_cost'],
+        'total_cost': costs['total_cost'],
+        'duration_hours': costs['duration_hours'],
+        'actor_rates': costs['actor_rates'],
+    })

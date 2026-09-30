@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from internal.serializers import HashIdModelSerializer
+from dubbing.services import PricingService
 from . import models as m
 
 
@@ -232,8 +233,14 @@ class StudioSerializer(_AutoSerializer):
 
 
 class StudioRoomSerializer(_AutoSerializer):
+    hourly_cost = serializers.SerializerMethodField()
+
     class Meta(_AutoSerializer.Meta):
         model = m.StudioRoom
+        fields = '__all__'
+
+    def get_hourly_cost(self, obj):
+        return float(obj.effective_hourly_cost)
 
 
 class RoomAvailabilitySerializer(_AutoSerializer):
@@ -242,13 +249,44 @@ class RoomAvailabilitySerializer(_AutoSerializer):
 
 
 class StudioBookingSerializer(_AutoSerializer):
+    total_cost = serializers.SerializerMethodField()
+
     class Meta(_AutoSerializer.Meta):
         model = m.StudioBooking
+        fields = '__all__'
+
+    def get_total_cost(self, obj):
+        if hasattr(obj, 'session') and obj.session:
+            costs = PricingService.calculate_session_costs(obj.session)
+            return costs['total_cost']
+        return float(obj.total_cost or 0)
 
 
 class RecordingSessionSerializer(_AutoSerializer):
+    actor_cost = serializers.SerializerMethodField()
+    studio_cost = serializers.SerializerMethodField()
+    total_cost = serializers.SerializerMethodField()
+    actor_rates = serializers.SerializerMethodField()
+
     class Meta(_AutoSerializer.Meta):
         model = m.RecordingSession
+        fields = '__all__'
+
+    def get_actor_cost(self, obj):
+        costs = PricingService.calculate_session_costs(obj)
+        return costs['actor_cost']
+
+    def get_studio_cost(self, obj):
+        costs = PricingService.calculate_session_costs(obj)
+        return costs['studio_cost']
+
+    def get_total_cost(self, obj):
+        costs = PricingService.calculate_session_costs(obj)
+        return costs['total_cost']
+
+    def get_actor_rates(self, obj):
+        costs = PricingService.calculate_session_costs(obj)
+        return costs['actor_rates']
 
 
 class SessionParticipantSerializer(_AutoSerializer):

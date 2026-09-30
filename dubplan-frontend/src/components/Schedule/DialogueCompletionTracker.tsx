@@ -8,7 +8,6 @@ import {
   Modal,
   Popconfirm,
   Segmented,
-  Select,
   Skeleton,
   Space,
   Tag,
@@ -22,9 +21,6 @@ import type { Character, Dialogue, RecordingSession } from '../../types/dubbing'
 
 const { Text } = Typography;
 
-// Mirrors Schedule.tsx's own `formatHm` helper. Not imported from Schedule.tsx
-// to avoid a circular import between the two sibling modules (Schedule.tsx
-// renders this component, so this component can't import back from it).
 const formatHm = (value: string | null | undefined) => (value ? value.slice(0, 5) : '—');
 
 type StatusFilter = 'all' | 'pending' | 'recorded';
@@ -50,11 +46,6 @@ const sessionLabel = (session: RecordingSession) =>
       )}`
     : `Session ${session.id}`;
 
-// Bulk dialogue-completion tracker opened from a "Track Completion" button on
-// a completed recording session's row (see Schedule.tsx). There's no single
-// "all dialogues for a job" endpoint, so this fetches characters for the job
-// asset first, then dialogues per character (via `useQueries`), and merges
-// everything client-side into per-character groups.
 const DialogueCompletionTracker = ({
   open,
   onClose,
@@ -65,11 +56,6 @@ const DialogueCompletionTracker = ({
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [sessionForRecording, setSessionForRecording] = useState<string>('');
-
-  useEffect(() => {
-    setSessionForRecording(session?.id ?? sessions[0]?.id ?? '');
-  }, [session, sessions]);
 
   // Reset selection whenever a different session's tracker is opened.
   useEffect(() => {
@@ -121,6 +107,37 @@ const DialogueCompletionTracker = ({
     if (statusFilter === 'pending') return list.filter((d) => !d.recorded);
     if (statusFilter === 'recorded') return list.filter((d) => d.recorded);
     return list;
+  };
+
+  const allVisibleDialogueIds = useMemo(() => {
+    const ids: string[] = [];
+    sessionCharacters.forEach((character) => {
+      const all = dialoguesByCharacter.get(character.id) ?? [];
+      const filtered = filterDialogues(all);
+      filtered.forEach((d) => ids.push(d.id));
+    });
+    return ids;
+  }, [sessionCharacters, dialoguesByCharacter, statusFilter]);
+
+  const areAllVisibleSelected = useMemo(() => {
+    if (allVisibleDialogueIds.length === 0) return false;
+    return allVisibleDialogueIds.every((id) => selectedIds.has(id));
+  }, [allVisibleDialogueIds, selectedIds]);
+
+  const handleToggleSelectAll = () => {
+    if (areAllVisibleSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        allVisibleDialogueIds.forEach((id) => next.delete(id));
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        allVisibleDialogueIds.forEach((id) => next.add(id));
+        return next;
+      });
+    }
   };
 
   const toggleSelected = (id: string) => {
@@ -196,14 +213,14 @@ const DialogueCompletionTracker = ({
   );
 
   const handleMarkRecorded = () => {
-    if (!sessionForRecording) {
-      message.warning('Select a recording session first.');
+    if (!session?.id) {
+      message.warning('No recording session selected.');
       return;
     }
     bulkRecordMutation.mutate({
       dialogue_ids: Array.from(selectedIds),
       recorded: true,
-      session: sessionForRecording,
+      session: session.id,
     });
   };
 
@@ -343,9 +360,9 @@ const DialogueCompletionTracker = ({
             })}
           </Collapse>
 
-          {selectedIds.size > 0 && (
+          {sessionCharacters.length > 0 && (
             <div
-              className="flex items-center gap-3"
+              className="flex items-center gap-3 justify-between flex-wrap"
               style={{
                 position: 'sticky',
                 bottom: 0,
@@ -356,44 +373,49 @@ const DialogueCompletionTracker = ({
                 zIndex: 10,
               }}
             >
-              <Text strong>{selectedIds.size} selected</Text>
-              {sessions.length > 1 && (
-                <Select
-                  size="small"
-                  style={{ width: 240 }}
-                  value={sessionForRecording || undefined}
-                  placeholder="Select a session"
-                  onChange={setSessionForRecording}
-                  options={sessions.map((s) => ({ value: s.id, label: sessionLabel(s) }))}
-                />
-              )}
-              <Popconfirm
-                title={`Mark ${selectedIds.size} line(s) as recorded?`}
-                okText="Mark recorded"
-                disabled={sessions.length === 0}
-                onConfirm={handleMarkRecorded}
-              >
-                <Button
-                  type="primary"
-                  size="small"
-                  disabled={sessions.length === 0}
-                  loading={bulkRecordMutation.isLoading}
+              <Text strong style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                {selectedIds.size} selected
+              </Text>
+
+              <Space wrap size="small">
+                <Button size="small" onClick={handleToggleSelectAll}>
+                  {areAllVisibleSelected ? 'Clear Selection' : 'Select All'}
+                </Button>
+                <Popconfirm
+                  title={`Mark ${selectedIds.size} line(s) as recorded?`}
+                  okText="Mark recorded"
+                  disabled={selectedIds.size === 0 || !session?.id}
+                  onConfirm={handleMarkRecorded}
                 >
-                  Mark Recorded
-                </Button>
-              </Popconfirm>
-              <Popconfirm
-                title={`Mark ${selectedIds.size} line(s) as pending?`}
-                okText="Mark pending"
-                onConfirm={handleMarkPending}
-              >
-                <Button size="small" loading={bulkRecordMutation.isLoading}>
-                  Mark Pending
-                </Button>
-              </Popconfirm>
-              <Button size="small" type="text" onClick={() => setSelectedIds(new Set())}>
-                Clear selection
-              </Button>
+                  <Button
+                    type="primary"
+                    size="small"
+                    disabled={selectedIds.size === 0 || !session?.id}
+                    loading={bulkRecordMutation.isLoading}
+                  >
+                    Mark Recorded
+                  </Button>
+                </Popconfirm>
+                <Popconfirm
+                  title={`Mark ${selectedIds.size} line(s) as pending?`}
+                  okText="Mark pending"
+                  disabled={selectedIds.size === 0}
+                  onConfirm={handleMarkPending}
+                >
+                  <Button
+                    size="small"
+                    disabled={selectedIds.size === 0}
+                    loading={bulkRecordMutation.isLoading}
+                  >
+                    Mark Pending
+                  </Button>
+                </Popconfirm>
+                {selectedIds.size > 0 && (
+                  <Button size="small" type="text" onClick={() => setSelectedIds(new Set())}>
+                    Clear selection
+                  </Button>
+                )}
+              </Space>
             </div>
           )}
         </div>

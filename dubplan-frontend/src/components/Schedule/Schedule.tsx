@@ -152,11 +152,21 @@ const Schedule = () => {
   const [roomId, setRoomId] = useState<string | undefined>(undefined);
   const [feedbackSession, setFeedbackSession] = useState<RecordingSession | null>(null);
   const [trackerSession, setTrackerSession] = useState<RecordingSession | null>(null);
+  const [expandedSessionIds, setExpandedSessionIds] = useState<Set<string>>(new Set());
 
   // Modal State
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<RecordingSession | null>(null);
   const [selectedCastingIds, setSelectedCastingIds] = useState<string[]>([]);
+
+  const toggleExpandSession = (sessionId: string) => {
+    setExpandedSessionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(sessionId)) next.delete(sessionId);
+      else next.add(sessionId);
+      return next;
+    });
+  };
 
   const startDate = useMemo(() => dayjs().format('YYYY-MM-DD'), []);
   const endDate = useMemo(
@@ -241,41 +251,41 @@ const Schedule = () => {
   const selectedRoom = useMemo(() => allRooms.find((r) => r.id === roomId), [allRooms, roomId]);
   const selectedStudio = useMemo(() => studios.find((s) => s.id === studioId), [studios, studioId]);
 
-  // Live cost preview — recomputed on every form field change
+  // Live cost preview — fetched from backend PricingService preview endpoint (single source of truth)
   const watchedStart = Form.useWatch('start_time', form);
   const watchedEnd = Form.useWatch('end_time', form);
   const watchedDate = Form.useWatch('booking_date', form);
 
-  const costPreview = useMemo(() => {
-    let actorCost = 0;
-    let hasRate = true;
-    let hasCharacter = selectedCastingIds.length > 0;
-    const actorRates: number[] = [];
+  const startTimeStr = watchedStart ? (watchedStart as Dayjs).format('HH:mm:ss') : null;
+  const endTimeStr = watchedEnd ? (watchedEnd as Dayjs).format('HH:mm:ss') : null;
 
-    let durationHours = 0;
+  const { data: pricingPreviewData } = useQuery(
+    ['pricing-preview', selectedCastingIds, roomId, startTimeStr, endTimeStr],
+    () => apiInstance.post<any, { actor_cost: number; studio_cost: number; total_cost: number; duration_hours: number; actor_rates: number[] }>('dubbing/pricing/preview/', {
+      job_casting_ids: selectedCastingIds,
+      room_id: roomId,
+      start_time: startTimeStr,
+      end_time: endTimeStr,
+    }),
+    {
+      enabled: selectedCastingIds.length > 0 && !!roomId,
+      keepPreviousData: true,
+    }
+  );
+
+  const costPreview = useMemo(() => {
+    let durationHours = pricingPreviewData?.duration_hours ?? 0;
     if (watchedStart && watchedEnd) {
       const minutes = (watchedEnd as Dayjs).diff(watchedStart as Dayjs, 'minute');
-      durationHours = minutes > 0 ? minutes / 60 : 0;
+      durationHours = minutes > 0 ? minutes / 60 : durationHours;
     }
 
-    selectedCastingIds.forEach((jcId: string) => {
-      const casting = jobCastings.find((jc) => jc.id === jcId);
-      if (casting) {
-        let rate = casting.project_rate;
-        if (rate == null) {
-          const actorObj = actors.find((a) => a.id === casting.actor);
-          rate = actorObj?.cost_per_hour ?? null;
-        }
-        const rateNum = rate != null ? Number(rate) : 0;
-        actorRates.push(rateNum);
-        actorCost += rateNum * durationHours;
-        if (rate == null) {
-          hasRate = false;
-        }
-      }
-    });
-
-    const studioCost = selectedRoom?.hourly_cost ? Number(selectedRoom.hourly_cost) * durationHours : 0;
+    const actorCost = pricingPreviewData?.actor_cost ?? 0;
+    const studioCost = pricingPreviewData?.studio_cost ?? 0;
+    const total = pricingPreviewData?.total_cost ?? (actorCost + studioCost);
+    const actorRates = pricingPreviewData?.actor_rates ?? [];
+    const hasCharacter = selectedCastingIds.length > 0;
+    const hasRate = true;
 
     return {
       hasCharacter,
@@ -284,9 +294,9 @@ const Schedule = () => {
       durationHours,
       studioCost,
       actorRates,
-      total: actorCost + studioCost,
+      total,
     };
-  }, [jobCastings, selectedCastingIds, watchedStart, watchedEnd, selectedRoom, actors]);
+  }, [pricingPreviewData, selectedCastingIds, watchedStart, watchedEnd]);
 
   // Live Studio Availability (updates instantly on Studio, Room or Date change)
   const liveAvailabilityDetails = useMemo(() => {
@@ -321,7 +331,16 @@ const Schedule = () => {
         form.resetFields();
         queryClient.invalidateQueries(['all-bookings']);
         if (roomId) queryClient.invalidateQueries(['room-availability', roomId]);
-        if (jobId) queryClient.invalidateQueries(['recording-sessions', jobId]);
+        if (jobId) {
+          queryClient.invalidateQueries(['recording-sessions', jobId]);
+          queryClient.invalidateQueries(['dashboard-recording-session', jobId]);
+          queryClient.invalidateQueries(['dashboard-cost-summary', jobId]);
+          queryClient.invalidateQueries(['job', jobId]);
+        }
+        if (assetId) {
+          queryClient.invalidateQueries(['asset-progress', assetId]);
+          queryClient.invalidateQueries(['dashboard-characters', assetId]);
+        }
       },
       onError: () => {
         message.error('Could not schedule the session. Please try again.');
@@ -334,7 +353,16 @@ const Schedule = () => {
     {
       onSuccess: (data) => {
         message.success('Session marked completed. Launching Record Dialogues!');
-        if (jobId) queryClient.invalidateQueries(['recording-sessions', jobId]);
+        if (jobId) {
+          queryClient.invalidateQueries(['recording-sessions', jobId]);
+          queryClient.invalidateQueries(['dashboard-recording-session', jobId]);
+          queryClient.invalidateQueries(['dashboard-cost-summary', jobId]);
+          queryClient.invalidateQueries(['job', jobId]);
+        }
+        if (assetId) {
+          queryClient.invalidateQueries(['asset-progress', assetId]);
+          queryClient.invalidateQueries(['dashboard-characters', assetId]);
+        }
         setTrackerSession(data);
       },
       onError: () => {
@@ -348,7 +376,16 @@ const Schedule = () => {
     {
       onSuccess: () => {
         message.success('Session booking deleted.');
-        if (jobId) queryClient.invalidateQueries(['recording-sessions', jobId]);
+        if (jobId) {
+          queryClient.invalidateQueries(['recording-sessions', jobId]);
+          queryClient.invalidateQueries(['dashboard-recording-session', jobId]);
+          queryClient.invalidateQueries(['dashboard-cost-summary', jobId]);
+          queryClient.invalidateQueries(['job', jobId]);
+        }
+        if (assetId) {
+          queryClient.invalidateQueries(['asset-progress', assetId]);
+          queryClient.invalidateQueries(['dashboard-characters', assetId]);
+        }
       },
       onError: () => {
         message.error('Could not delete session. Please try again.');
@@ -443,7 +480,8 @@ const Schedule = () => {
     // First check conflicts, then proceed
     checkConflictsMutation.mutate(payload, {
       onSuccess: (res) => {
-        if (res.conflicts.length > 0) {
+        const conflicts = res?.conflicts || [];
+        if (conflicts.length > 0) {
           // 6. RESTORE BOOKING CONFLICT DIALOG (WITH DETAILED SLOTS & OVERRIDES)
           Modal.confirm({
             title: '⚠ Booking Conflict Detected',
@@ -456,7 +494,7 @@ const Schedule = () => {
                 <div className="bg-slate-50 p-3 rounded-lg border border-gray-100">
                   <span className="font-semibold block text-gray-800 mb-1.5">Conflict Details:</span>
                   <ul className="pl-4 space-y-1 list-disc font-medium text-red-500 mb-0">
-                    {res.conflicts.map((c, i) => (
+                    {conflicts.map((c, i) => (
                       <li key={i}>{c}</li>
                     ))}
                   </ul>
@@ -548,8 +586,8 @@ const Schedule = () => {
     setIsScheduleModalOpen(true);
   };
 
-  // Helper to resolve card costs & castings
-  const getSessionCosts = (session: RecordingSession) => {
+  // Helper to resolve card costs & castings using backend authoritative PricingService totals
+  const getSessionCosts = (session: RecordingSession & { actor_cost?: number; studio_cost?: number; total_cost?: number; actor_rates?: number[] }) => {
     const bookingObj = allBookings.find(
       (b) =>
         b.job === session.job &&
@@ -573,40 +611,32 @@ const Schedule = () => {
       }
     }
 
-    // Studio Cost & Duration
     let durationHours = 0;
     if (session.start_time && session.end_time) {
       const start = dayjs(session.start_time, 'HH:mm:ss');
       const end = dayjs(session.end_time, 'HH:mm:ss');
       durationHours = end.diff(start, 'minute') / 60;
     }
-    const studioCost = roomObj?.hourly_cost ? Number(roomObj.hourly_cost) * durationHours : 0;
+    if (durationHours <= 0) {
+      durationHours = (session.estimated_duration || 60) / 60;
+    }
 
-    // Resolve Actor Cost (sum over all assigned castings)
-    let actorCost = 0;
-    const actorRates: number[] = [];
-    castingIds.forEach((jcId) => {
-      const casting = jobCastings.find((jc) => jc.id === jcId);
-      if (casting) {
-        let rate = casting.project_rate;
-        if (rate == null) {
-          const actorObj = actors.find((a) => a.id === casting.actor);
-          rate = actorObj?.cost_per_hour ?? null;
-        }
-        const rateNum = rate != null ? Number(rate) : 0;
-        actorRates.push(rateNum);
-        actorCost += rateNum * durationHours;
-      }
-    });
+    // Use backend authoritative PricingService cost fields and exact actor negotiated rates
+    const actorCost = session.actor_cost ?? 0;
+    const studioCost = session.studio_cost ?? (roomObj?.hourly_cost ? Number(roomObj.hourly_cost) * durationHours : 0);
+    const totalCost = session.total_cost ?? (actorCost + studioCost);
 
-    const roomHourlyCost = roomObj?.hourly_cost ? Number(roomObj.hourly_cost) : 0;
+    const roomHourlyCost = roomObj?.hourly_cost ? Number(roomObj.hourly_cost) : (durationHours > 0 ? studioCost / durationHours : 0);
+    const actorRates = session.actor_rates && session.actor_rates.length > 0
+      ? session.actor_rates
+      : (actorCost > 0 && durationHours > 0 ? [actorCost / durationHours] : []);
 
     return {
       roomName: roomObj?.room_name || 'Unassigned Room',
       studioName: roomObj ? studioMap.get(roomObj.studio) || 'Unassigned Studio' : 'Unassigned Studio',
       actorCost,
       studioCost,
-      totalCost: actorCost + studioCost,
+      totalCost,
       durationHours,
       castingIds,
       actorRates,
@@ -702,24 +732,45 @@ const Schedule = () => {
                   >
                     <div className="space-y-2.5 pb-2 text-xs">
                       {/* Character <-> Actor assignments (Supports Multi-Character list!) */}
-                      <div className="bg-slate-50 dark:bg-zinc-800/40 p-2.5 rounded border border-gray-200/70 dark:border-zinc-700/50">
+                      <div className="bg-slate-50 dark:bg-zinc-800/40 p-2.5 rounded border border-gray-200/70 dark:border-zinc-700/50 min-h-[82px] flex flex-col justify-between">
                         <div className="text-[10px] text-gray-500 dark:text-gray-400 font-extrabold uppercase tracking-wider mb-1">Recording Focus</div>
-                        <div className="space-y-1.5 max-h-[110px] overflow-y-auto pr-0.5">
+                        <div className={`pr-0.5 ${costs.castingIds.length === 1 && !expandedSessionIds.has(session.id) ? 'flex items-center my-auto' : 'space-y-1.5'}`}>
                           {costs.castingIds.length === 0 ? (
                             <div className="text-gray-400 dark:text-gray-500 italic">No casting assigned</div>
                           ) : (
-                            costs.castingIds.map((jcId) => {
-                              const casting = jobCastings.find((jc) => jc.id === jcId);
-                              const char = casting ? characterMap.get(casting.character) ?? '—' : '—';
-                              const actor = casting ? actorMap.get(casting.actor) ?? '—' : '—';
+                            (() => {
+                              const isExpanded = expandedSessionIds.has(session.id);
+                              const visibleCastings = isExpanded ? costs.castingIds : costs.castingIds.slice(0, 2);
+                              const remainingCount = costs.castingIds.length - 2;
                               return (
-                                <div key={jcId} className="flex justify-between items-center gap-2 border-b border-b-gray-200/50 dark:border-b-zinc-700/30 pb-1 last:border-0 last:pb-0">
-                                  <span className="font-semibold text-gray-900 dark:text-gray-100">{char}</span>
-                                  <span className="text-gray-400 text-[10px]">↔</span>
-                                  <span className="font-semibold text-gray-900 dark:text-gray-100 text-right">{actor}</span>
+                                <div className="w-full space-y-1.5">
+                                  {visibleCastings.map((jcId) => {
+                                    const casting = jobCastings.find((jc) => jc.id === jcId);
+                                    const char = casting ? characterMap.get(casting.character) ?? '—' : '—';
+                                    const actor = casting ? actorMap.get(casting.actor) ?? '—' : '—';
+                                    return (
+                                      <div key={jcId} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-b-gray-200/50 dark:border-b-zinc-700/30 pb-1 last:border-0 last:pb-0">
+                                        <span className="font-semibold text-gray-900 dark:text-gray-100 truncate" title={char}>{char}</span>
+                                        <span className="text-gray-400 text-[10px] px-1 select-none text-center">↔</span>
+                                        <span className="font-semibold text-gray-900 dark:text-gray-100 text-right truncate" title={actor}>{actor}</span>
+                                      </div>
+                                    );
+                                  })}
+                                  {costs.castingIds.length > 2 && (
+                                    <div className="pt-1 text-right">
+                                      <Button
+                                        type="link"
+                                        size="small"
+                                        className="p-0 h-auto text-[11px] font-medium"
+                                        onClick={() => toggleExpandSession(session.id)}
+                                      >
+                                        {isExpanded ? 'Show less' : `+${remainingCount} more (Show all)`}
+                                      </Button>
+                                    </div>
+                                  )}
                                 </div>
                               );
-                            })
+                            })()
                           )}
                         </div>
                       </div>
@@ -749,7 +800,7 @@ const Schedule = () => {
                               <span>Actor Rate:</span>
                               <span className="font-medium text-gray-800">
                                 {costs.actorRates.length > 0 
-                                  ? costs.actorRates.map(r => formatCost(r, 'INR') + '/hr').join(' + ')
+                                  ? costs.actorRates.map((r: number) => formatCost(r, 'INR') + '/hr').join(' + ')
                                   : '₹0.00/hr'}
                               </span>
                             </div>

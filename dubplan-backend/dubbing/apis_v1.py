@@ -1,3 +1,4 @@
+from django.urls import path
 from rest_framework import routers
 
 from . import views as v
@@ -34,4 +35,6 @@ router.register("session-participant", v.SessionParticipantViewSet, basename="Se
 router.register("session-feedback", v.SessionFeedbackViewSet, basename="SessionFeedback")
 router.register("estimation-log", v.EstimationLogViewSet, basename="EstimationLog")
 
-urlpatterns = router.urls
+urlpatterns = router.urls + [
+    path("pricing/preview/", v.pricing_preview_api, name="pricing-preview"),
+]

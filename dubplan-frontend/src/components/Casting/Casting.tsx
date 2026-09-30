@@ -210,7 +210,8 @@ const Casting = () => {
 
     checkConflictsMutation.mutate(payload, {
       onSuccess: (res: any) => {
-        if (res.conflicts.length > 0) {
+        const conflicts = res?.conflicts || [];
+        if (conflicts.length > 0) {
           Modal.confirm({
             title: '⚠ Booking Conflict Detected',
             icon: <ExclamationCircleOutlined className="text-red-500" />,
@@ -222,7 +223,7 @@ const Casting = () => {
                 <div className="bg-slate-50 p-3 rounded-lg border border-gray-100">
                   <span className="font-semibold block text-gray-800 mb-1.5">Conflict Details:</span>
                   <ul className="pl-4 space-y-1 list-disc font-medium text-red-500 mb-0">
-                    {res.conflicts.map((c: string, i: number) => (
+                    {conflicts.map((c: string, i: number) => (
                       <li key={i}>{c}</li>
                     ))}
                   </ul>
@@ -346,7 +347,7 @@ const Casting = () => {
             </div>
             {board.hasContinuityHistory ? (
               <Space wrap size={4}>
-                <Tag color="green" className="text-[10px] leading-none px-2 py-0.5 !m-0">Assigned: {board.autoCastedCount}</Tag>
+                <Tag color="green" className="text-[10px] leading-none px-2 py-0.5 !m-0">Assigned: {board.castCount}</Tag>
                 <Tag color="orange" className="text-[10px] leading-none px-2 py-0.5 !m-0">Remaining: {board.leftCount}</Tag>
               </Space>
             ) : (

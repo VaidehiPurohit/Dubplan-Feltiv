@@ -476,6 +476,12 @@ class StudioRoom(CustomTimeStampedActivatorModel):
     def __str__(self):
         return f"{self.studio.name} / {self.room_name}"
 
+    @property
+    def effective_hourly_cost(self):
+        if self.studio and self.studio.hourly_rate is not None:
+            return self.studio.hourly_rate
+        return self.hourly_cost or Decimal('0.00')
+
 
 class RoomAvailability(CustomTimeStampedActivatorModel):
     DAY_CHOICES = (
@@ -517,7 +523,7 @@ class StudioBooking(CustomTimeStampedModel):
     total_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     booking_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="tentative")
     session = models.OneToOneField(
-        'dubbing.RecordingSession', on_delete=models.SET_NULL, null=True, blank=True, related_name="studio_booking"
+        'dubbing.RecordingSession', on_delete=models.CASCADE, null=True, blank=True, related_name="studio_booking"
     )
     notes = models.TextField(null=True, blank=True)
 

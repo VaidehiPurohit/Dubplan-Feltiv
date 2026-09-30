@@ -274,9 +274,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               <Descriptions.Item label="Actor Rate" span={2}>
                 {!costPreview.hasCharacter
                   ? 'Select character(s) to view rate'
-                  : costPreview.hasRate
-                  ? costPreview.actorRates.map(r => formatCost(r, selectedStudio?.currency) + '/hr').join(' + ')
-                  : 'No negotiated rate found for some selected characters'}
+                  : costPreview.actorRates.map((r: number) => formatCost(r, selectedStudio?.currency) + '/hr').join(' + ')}
               </Descriptions.Item>
               <Descriptions.Item label="Studio Rate" span={2}>
                 {selectedRoom?.hourly_cost != null

@@ -336,7 +336,9 @@ export interface CostSummaryRow {
   character_name: string;
   actor_name: string;
   dialogue_count: number;
-  rate_per_line: number;
+  rate_per_line?: number;
+  rate_per_hour?: number;
+  estimated_cost: number;
 }
 
 export interface JobCostSummary {

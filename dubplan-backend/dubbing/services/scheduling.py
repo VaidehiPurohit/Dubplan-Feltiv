@@ -54,6 +54,7 @@ def check_conflicts(room, booking_date, start_time, end_time, actor=None, exclud
             conflicts.append(
                 f"{start_time}-{end_time} is outside {room.room_name}'s configured hours for {day_code} (warning only)"
             )
+    return conflicts
 from dubbing.models import RoomAvailability, StudioBooking, RecordingSession, SessionParticipant, JobCasting
 from dubbing.services.pricing import PricingService
 
@@ -79,6 +80,9 @@ def schedule_session(room, job, booking_date, start_time, end_time, actor=None, 
         if casting:
             rate = float(PricingService.get_negotiated_rate(casting))
             actor_cost = rate * duration_hours
+    elif actor:
+        rate = float(actor.cost_per_hour or 0)
+        actor_cost = rate * duration_hours
 
     total_cost = studio_cost + actor_cost
 
