@@ -500,19 +500,13 @@ const SeriesList = () => {
             optionType="button"
             buttonStyle="solid"
             size="small"
-            className="w-full flex justify-between overflow-hidden rounded-md"
+            className="w-full flex justify-between"
           >
-            {TYPE_FILTERS.map((f, idx) => (
+            {TYPE_FILTERS.map((f) => (
               <Radio.Button
                 key={f.value}
                 value={f.value}
-                className={`flex-1 flex items-center justify-center text-xs px-1 !h-[28px] !leading-none ${
-                  idx === 0
-                    ? '!rounded-l-md !rounded-r-none'
-                    : idx === TYPE_FILTERS.length - 1
-                    ? '!rounded-r-md !rounded-l-none'
-                    : '!rounded-none'
-                }`}
+                className="flex-1 flex items-center justify-center text-xs px-1 !h-[28px] !leading-none"
               >
                 {f.label}
               </Radio.Button>
@@ -737,12 +731,11 @@ const SeriesList = () => {
                     onChange={(e) => setProjectStatusFilter(e.target.value)}
                     size="small"
                     buttonStyle="solid"
-                    className="overflow-hidden rounded-md"
                   >
-                    <Radio.Button value="all" className="!rounded-l-md !rounded-r-none">All</Radio.Button>
-                    <Radio.Button value="casting" className="!rounded-none">Casting</Radio.Button>
-                    <Radio.Button value="recording" className="!rounded-none">Recording</Radio.Button>
-                    <Radio.Button value="completed" className="!rounded-r-md !rounded-l-none">Completed</Radio.Button>
+                    <Radio.Button value="all">All</Radio.Button>
+                    <Radio.Button value="casting">Casting</Radio.Button>
+                    <Radio.Button value="recording">Recording</Radio.Button>
+                    <Radio.Button value="completed">Completed</Radio.Button>
                   </Radio.Group>
                 </div>
               </div>
