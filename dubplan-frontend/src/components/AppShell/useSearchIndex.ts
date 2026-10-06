@@ -20,10 +20,11 @@ export interface SearchIndexItem {
 }
 
 function projectLabel(project: JobEpisodeMap): string {
+  const seasonStr = project.season_number != null ? `S${project.season_number} · ` : '';
   const parts = [
     project.series_name,
     project.episode_title ||
-      (project.episode_number != null ? `Ep. ${project.episode_number}` : null),
+      (project.episode_number != null ? `${seasonStr}Ep. ${project.episode_number}` : null),
     project.language_name,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' — ') : project.job_name || 'Untitled Project';

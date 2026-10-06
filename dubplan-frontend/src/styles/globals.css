@@ -290,13 +290,55 @@ html.dark .ant-modal-title {
   color: #ffffff !important;
 }
 
+.dark .ant-checkbox-group,
+.dark .ant-checkbox-wrapper {
+  background: transparent !important;
+  color: #fff !important;
+}
+
+.dark .ant-checkbox-inner {
+  background: #1f1f1f !important;
+  border-color: #303030 !important;
+}
+
+.dark .ant-checkbox-checked .ant-checkbox-inner {
+  background: var(--primary-color) !important;
+  border-color: var(--primary-color) !important;
+}
+
+.dark .ant-input,
+.dark .ant-input-number,
+.dark .ant-input-number-input,
+.dark .ant-select-selector {
+  background: #1f1f1f !important;
+  color: #fff !important;
+  border-color: #303030 !important;
+}
+
+.dark .ant-input::placeholder,
+.dark .ant-input-number-input::placeholder {
+  color: #9ca3af !important;
+}
+
+.dark .bg-gray-50,
+.dark .bg-slate-50 {
+  background: #1f1f1f !important;
+  border-color: #303030 !important;
+  color: #fff !important;
+}
+
 html.dark .ant-input,
 html.dark .ant-select-selector,
 html.dark .ant-input-number,
 html.dark .ant-picker {
   border-color: #303030 !important;
-  background-color: #141414 !important;
+  background-color: #1f1f1f !important;
   color: #f3f4f6 !important;
+}
+
+html.dark .ant-input::placeholder,
+html.dark .ant-input-number input::placeholder {
+  color: #9ca3af !important;
 }
 
 html.dark .bg-white {
@@ -368,6 +410,23 @@ html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
 }
 html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #6b7280;
+}
+
+/* Clean single vertical separator in solid radio button groups */
+.ant-radio-group-solid .ant-radio-button-wrapper::before {
+  display: none !important;
+}
+
+.ant-radio-group-solid .ant-radio-button-wrapper {
+  border-right: 1px solid rgba(0, 0, 0, 0.15) !important;
+}
+
+.ant-radio-group-solid .ant-radio-button-wrapper:last-child {
+  border-right: none !important;
+}
+
+html.dark .ant-radio-group-solid .ant-radio-button-wrapper {
+  border-color: rgba(255, 255, 255, 0.15) !important;
 }
 
 

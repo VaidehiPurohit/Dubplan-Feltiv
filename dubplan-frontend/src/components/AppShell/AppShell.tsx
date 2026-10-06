@@ -230,8 +230,8 @@ const AppShell = ({ children }: AppShellProps) => {
             <div className="w-8 h-8 rounded-lg bg-[#F0C530] flex items-center justify-center text-slate-950 font-extrabold text-sm shadow-sm transition-transform hover:scale-105">
               DP
             </div>
-            <span className="text-white font-extrabold text-[17px] tracking-tight flex items-center gap-1">
-              DubPlan <span className="w-1.5 h-1.5 rounded-full bg-[#F0C530] inline-block animate-pulse" />
+            <span className="text-white font-extrabold text-[17px] tracking-tight">
+              DubPlan
             </span>
           </div>
 
@@ -248,7 +248,7 @@ const AppShell = ({ children }: AppShellProps) => {
         </div>
 
         {/* Scrollable Content Container */}
-        <div className="flex-1 overflow-y-auto space-y-6 pt-5 pb-6 min-h-0">
+        <div className="flex-1 overflow-y-auto space-y-6 pt-5 pb-6 min-h-0 custom-scrollbar">
           {/* Search */}
           <div className="px-4">
             <GlobalSearch />

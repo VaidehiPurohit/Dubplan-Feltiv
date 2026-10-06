@@ -63,6 +63,7 @@ const SKILL_COLORS: Record<string, string> = {
 interface WriterPreviousWork {
   id: string;
   writer: string;
+  content_type: 'series' | 'movie';
   project_title: string;
   role_type: 'Script Writer' | 'Dialogue Writer' | 'Adaptation Writer';
   language: string;
@@ -90,7 +91,6 @@ function computeWriterStats(credits: WriterPreviousWork[]) {
   return {
     totalProjects: credits.length,
     totalEpisodes,
-    activeAssignments: credits.filter(c => c.year === 2026).length || 1,
     languages: languages.size,
     avgRate
   };
@@ -106,7 +106,6 @@ export function WritersTab() {
   const [filterActive, setFilterActive] = useState('all');
 
   // Previous Work / Credits state
-  const [writerCredits, setWriterCredits] = useState<WriterPreviousWork[]>([]);
   const [filterLanguage, setFilterLanguage] = useState('all');
   const [filterYear, setFilterYear] = useState('all');
   const [filterRoleType, setFilterRoleType] = useState('all');
@@ -117,6 +116,7 @@ export function WritersTab() {
   const [isWorkModalOpen, setIsWorkModalOpen] = useState(false);
   const [editingWork, setEditingWork] = useState<WriterPreviousWork | null>(null);
   const [workForm] = Form.useForm();
+  const workContentType = Form.useWatch('content_type', workForm);
 
   // Modals state
   const [isWriterModalOpen, setIsWriterModalOpen] = useState(false);
@@ -135,6 +135,18 @@ export function WritersTab() {
     ['languages'],
     () => apiInstance.get<any, Language[]>('internal/language/'),
     { enabled: !authLoading && canManageActors }
+  );
+
+  const { data: writerCredits = [], isLoading: previousWorkLoading } = useQuery<WriterPreviousWork[]>(
+    ['writer-history', selectedWriterId],
+    () => apiInstance.get<any, WriterPreviousWork[]>('dubbing/writer-history/', { params: { writer: selectedWriterId } }),
+    { enabled: selectedWriterId !== null && !authLoading && canManageActors }
+  );
+
+  const { data: writerAssignments = [] } = useQuery<any[]>(
+    ['writer-assignments', selectedWriterId],
+    () => apiInstance.get<any, any[]>('dubbing/title-writer-assignment/', { params: { writer: selectedWriterId } }),
+    { enabled: selectedWriterId !== null && !authLoading && canManageActors }
   );
 
   // Default selection
@@ -160,10 +172,17 @@ export function WritersTab() {
   }, [selectedWriterId]);
 
   const previousWork = useMemo(() => {
-    return writerCredits.filter((c) => c.writer === selectedWriterId);
-  }, [writerCredits, selectedWriterId]);
+    return writerCredits;
+  }, [writerCredits]);
 
-  const workStats = useMemo(() => computeWriterStats(previousWork), [previousWork]);
+  const workStats = useMemo(() => {
+    const historyStats = computeWriterStats(previousWork);
+    const activeAssignments = writerAssignments.filter(a => !a.status || a.status === 'active').length;
+    return {
+      ...historyStats,
+      activeAssignments
+    };
+  }, [previousWork, writerAssignments]);
 
   const workFilterOptions = useMemo(() => {
     const langs = Array.from(new Set(previousWork.map((entry) => entry.language).filter(Boolean))) as string[];
@@ -182,36 +201,52 @@ export function WritersTab() {
     });
   }, [previousWork, filterLanguage, filterYear, filterRoleType]);
 
-  const saveWorkCredit = (values: any) => {
-    if (editingWork) {
-      setWriterCredits((prev) =>
-        prev.map((c) => (c.id === editingWork.id ? { ...c, ...values } : c))
-      );
-      message.success('Writer credit updated');
-    } else {
-      const newCredit: WriterPreviousWork = {
+  const saveWorkCredit = useMutation(
+    (values: any) => {
+      const contentType = values.content_type || 'series';
+      const payload = {
         ...values,
-        id: `writer-work-${Date.now()}`,
-        writer: selectedWriterId!
+        writer: selectedWriterId,
+        content_type: contentType,
+        year: values.year ? Number(values.year) : null,
+        episode_count: contentType === 'movie' ? 1 : (values.episode_count ? Number(values.episode_count) : 1),
+        cost_per_episode: values.cost_per_episode != null ? Number(values.cost_per_episode) : (selectedWriter?.rate_per_episode ?? 0),
       };
-      setWriterCredits((prev) => [...prev, newCredit]);
-      message.success('Writer credit added');
+      if (editingWork) {
+        return apiInstance.patch(`dubbing/writer-history/${editingWork.id}/`, payload);
+      }
+      return apiInstance.post('dubbing/writer-history/', payload);
+    },
+    {
+      onSuccess: () => {
+        message.success(`Writer credit ${editingWork ? 'updated' : 'added'}`);
+        queryClient.invalidateQueries(['writer-history', selectedWriterId]);
+        setIsWorkModalOpen(false);
+      }
     }
-    setIsWorkModalOpen(false);
-  };
+  );
 
-  const deleteWorkCredit = (id: string) => {
-    setWriterCredits((prev) => prev.filter((c) => c.id !== id));
-    message.success('Writer credit deleted');
-  };
+  const deleteWorkCredit = useMutation(
+    (id: string) => apiInstance.delete(`dubbing/writer-history/${id}/`),
+    {
+      onSuccess: () => {
+        message.success('Writer credit deleted');
+        queryClient.invalidateQueries(['writer-history', selectedWriterId]);
+      }
+    }
+  );
 
   const openWorkModal = (work?: WriterPreviousWork) => {
     setEditingWork(work || null);
     if (work) {
-      workForm.setFieldsValue(work);
+      workForm.setFieldsValue({
+        ...work,
+        content_type: work.content_type || 'series'
+      });
     } else {
       workForm.resetFields();
       workForm.setFieldsValue({
+        content_type: 'series',
         role_type: 'Dialogue Writer',
         year: new Date().getFullYear(),
         cost_per_episode: 500
@@ -665,21 +700,29 @@ export function WritersTab() {
                                   <div className="flex-1 min-w-0 pr-2">
                                     <div className="flex items-center gap-2 flex-wrap mb-1">
                                       <Text strong className="text-sm text-gray-900 block truncate">{entry.project_title}</Text>
+                                      <Tag color={entry.content_type === 'movie' ? 'purple' : 'blue'} className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0">
+                                        {entry.content_type === 'movie' ? 'Movie' : 'Series'}
+                                      </Tag>
                                       {entry.language && (
-                                        <Tag color="blue" className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0 bg-blue-50 text-blue-600">
+                                        <Tag color="cyan" className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0">
                                           {entry.language}
                                         </Tag>
                                       )}
                                       {entry.role_type && (
-                                        <Tag color={entry.role_type === 'Script Writer' ? 'gold' : 'purple'} className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0">
+                                        <Tag color={entry.role_type === 'Script Writer' ? 'gold' : 'geekblue'} className="text-[10px] uppercase font-bold px-1.5 py-0.5 m-0 border-0">
                                           {entry.role_type}
                                         </Tag>
                                       )}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 font-medium">
-                                      {entry.episode_count != null && (
+                                      {entry.content_type !== 'movie' && entry.episode_count != null && (
                                         <span>
                                           Episodes: <span className="text-gray-800 font-semibold">{entry.episode_count}</span>
+                                        </span>
+                                      )}
+                                      {entry.content_type === 'movie' && (
+                                        <span>
+                                          Episodes: <span className="text-gray-800 font-semibold">—</span>
                                         </span>
                                       )}
                                       {entry.year && (
@@ -692,7 +735,7 @@ export function WritersTab() {
                                   <div className="flex items-center gap-3">
                                     <Space onClick={(e) => e.stopPropagation()}>
                                       <Button size="small" type="text" icon={<EditOutlined className="text-gray-400 hover:text-blue-500" />} onClick={() => openWorkModal(entry)} />
-                                      <Popconfirm title="Delete previous work credit?" onConfirm={() => deleteWorkCredit(entry.id)}>
+                                      <Popconfirm title="Delete previous work credit?" onConfirm={() => deleteWorkCredit.mutate(entry.id)}>
                                         <Button size="small" type="text" danger icon={<DeleteOutlined className="text-gray-400 hover:text-red-500" />} />
                                       </Popconfirm>
                                     </Space>
@@ -760,7 +803,7 @@ export function WritersTab() {
         onOk={() => writerForm.submit()}
         confirmLoading={saveWriter.isLoading}
         width={1000}
-        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto' }}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
         cancelText="Cancel"
         okText={editingWriter ? "Save" : "Create"}
       >
@@ -833,11 +876,19 @@ export function WritersTab() {
         open={isWorkModalOpen}
         onCancel={() => setIsWorkModalOpen(false)}
         onOk={() => workForm.submit()}
+        confirmLoading={saveWorkCredit.isLoading}
         cancelText="Cancel"
         okText={editingWork ? "Save" : "Create"}
         width={780}
+        bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
       >
-        <Form form={workForm} layout="vertical" onFinish={saveWorkCredit}>
+        <Form form={workForm} layout="vertical" onFinish={(values) => saveWorkCredit.mutate(values)}>
+          <Form.Item name="content_type" label="Type" initialValue="series" rules={[{ required: true }]}>
+            <Select>
+              <Option value="series">Series</Option>
+              <Option value="movie">Movie</Option>
+            </Select>
+          </Form.Item>
           <Form.Item name="project_title" label="Project / Series Title" rules={[{ required: true }]}>
             <Input placeholder="e.g. Ramayan Translation" />
           </Form.Item>
@@ -861,11 +912,13 @@ export function WritersTab() {
                 <InputNumber className="w-full" min={1900} max={2100} />
               </Form.Item>
             </Col>
-            <Col span={12}>
-              <Form.Item name="episode_count" label="Episodes worked" rules={[{ required: true }]}>
-                <InputNumber className="w-full" min={1} />
-              </Form.Item>
-            </Col>
+            {workContentType !== 'movie' && (
+              <Col span={12}>
+                <Form.Item name="episode_count" label="Episodes worked" rules={[{ required: true }]}>
+                  <InputNumber className="w-full" min={1} />
+                </Form.Item>
+              </Col>
+            )}
           </Row>
           <Row gutter={16}>
             <Col span={12}>

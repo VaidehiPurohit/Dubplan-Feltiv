@@ -8,7 +8,7 @@ export interface Series {
   name: string;
   description?: string | null;
   poster?: string | null;
-  type: 'series' | 'movie' | 'collection';
+  type: 'series' | 'movie';
   source_language: string | null;
   source_language_name?: string | null;
   source_language_code?: string | null;

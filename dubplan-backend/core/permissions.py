@@ -88,6 +88,8 @@ class HasProjectPermission(permissions.BasePermission):
                     obj_entity = obj.actor.entity if obj.actor else None
                 elif class_name == "ActorPreviousWork":
                     obj_entity = obj.actor.entity if obj.actor else None
+                elif class_name == "WriterHistory":
+                    obj_entity = obj.writer.entity if obj.writer else None
                 elif class_name == "JobCasting":
                     obj_entity = obj.job.project.entity if (obj.job and obj.job.project) else None
                 elif class_name == "StudioRoom":

@@ -567,6 +567,60 @@ class WriterAPITestCase(TestCase):
         res = self.client.delete(f"/api/v1/dubbing/writer/{writer_id}/")
         self.assertEqual(res.status_code, 204)
 
+    def test_writer_history_crud(self):
+        from dubbing.models import Writer
+        from dubbing.serializers import WriterSerializer
+        writer = Writer.objects.create(name="History Writer", entity=self.feltiv)
+        writer_id = WriterSerializer(writer).data["id"]
+        
+        # POST Series history
+        history_payload = {
+            "writer": writer_id,
+            "content_type": "series",
+            "project_title": "Epic Show",
+            "role_type": "Dialogue Writer",
+            "language": "Hindi",
+            "year": 2025,
+            "episode_count": 10,
+            "cost_per_episode": 500.00,
+            "notes": "Great project"
+        }
+        res = self.client.post("/api/v1/dubbing/writer-history/", history_payload, format="json")
+        self.assertEqual(res.status_code, 201)
+        history_id = res.data["id"]
+        self.assertEqual(res.data["content_type"], "series")
+        self.assertEqual(res.data["episode_count"], 10)
+
+        # POST Movie history
+        movie_payload = {
+            "writer": writer_id,
+            "content_type": "movie",
+            "project_title": "Epic Movie",
+            "role_type": "Script Writer",
+            "language": "Hindi",
+            "year": 2025,
+            "episode_count": 5,
+            "cost_per_episode": 1000.00,
+        }
+        res_movie = self.client.post("/api/v1/dubbing/writer-history/", movie_payload, format="json")
+        self.assertEqual(res_movie.status_code, 201)
+        self.assertEqual(res_movie.data["content_type"], "movie")
+        self.assertEqual(res_movie.data["episode_count"], 1)
+
+        # GET history list filtered by writer
+        res = self.client.get(f"/api/v1/dubbing/writer-history/?writer={writer_id}")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data), 2)
+
+        # PATCH history
+        res = self.client.patch(f"/api/v1/dubbing/writer-history/{history_id}/", {"episode_count": 12}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["episode_count"], 12)
+
+        # DELETE history
+        self.client.delete(f"/api/v1/dubbing/writer-history/{history_id}/")
+        self.client.delete(f"/api/v1/dubbing/writer-history/{res_movie.data['id']}/")
+
 
 class TitleWriterAssignmentAPITestCase(TestCase):
     def setUp(self):

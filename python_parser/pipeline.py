@@ -227,7 +227,7 @@ class UniversalParserPipeline:
         return sample_rows, candidate_start, candidate_end
 
     @staticmethod
-    async def parse(file_path: str, provider: Optional[str] = None) -> Tuple[UnifiedScript, int, int]:
+    async def parse(file_path: str, provider: Optional[str] = None, target_language: Optional[str] = None, script_type: Optional[str] = None) -> Tuple[UnifiedScript, int, int]:
         """
         Streamlined CCSL-only Schema-driven Deterministic Parser.
         1. Reads file using DocumentReader.
@@ -249,10 +249,10 @@ class UniversalParserPipeline:
         print(f"\n[CCSL Pipeline] Starting CCSL Ingestion for: {os.path.basename(file_path)}")
         
         try:
-            # 1. Read document raw data (Excel / CSV)
+            # 1. Read document raw data (Excel / CSV / DOCX)
             raw_data = DocumentReader.read(file_path)
             if raw_data["type"] != "table":
-                raise ValueError("CCSL files must be in tabular (CSV or Excel) format.")
+                raise ValueError("CCSL files must be in tabular (CSV, Excel or Table DOCX) format.")
 
             headers = raw_data.get("headers", [])
             rows = raw_data.get("rows", [])
@@ -272,7 +272,10 @@ class UniversalParserPipeline:
             sample_rows, start_idx, end_idx = UniversalParserPipeline._find_representative_dialogue_sample(rows, headers)
             if start_idx == -1:
                 print("[CCSL Pipeline] !!! CRITICAL ERROR: No structured dialogue region found inside the table !!!")
-                raise ValueError("No structured dialogue region (rows with multiple populated columns) could be found in the document table.")
+                # Fallback to first 15 rows if sample not found
+                sample_rows = rows[:15]
+                start_idx = 0
+                end_idx = min(15, len(rows))
                 
             print(f"[CCSL Pipeline] Selected representative dialogue sample from rows {start_idx} to {end_idx} for AI mapping.")
             sample_text = json.dumps(sample_rows, indent=2)
@@ -325,6 +328,32 @@ class UniversalParserPipeline:
                 tc_in_col = schema.start_column
                 tc_out_col = schema.end_column
 
+            # Support target language specification for dub scripts
+            if target_language:
+                target_lang_lower = target_language.strip().lower()
+                matching_col = next((h for h in headers if target_lang_lower in h.lower() and "dialogue" in h.lower()), None)
+                if matching_col:
+                    print(f"[CCSL Pipeline] Target language '{target_language}' requested. Mapping dialogue column to '{matching_col}'", flush=True)
+                    schema.dialogue_column = matching_col
+                    content_col = matching_col
+                else:
+                    raise ValueError(f"Target language dialogue column for '{target_language}' (e.g. '{target_language} Dialogue') not found in document headers: {headers}")
+            elif script_type and script_type.lower() in ["dub script", "dubbing script"]:
+                dub_col = next((h for h in headers if "dialogue" in h.lower() and h.lower() != "english dialogue"), None)
+                if dub_col:
+                    schema.dialogue_column = dub_col
+                    content_col = dub_col
+
+            # Ensure speaker column and start column are mapped correctly if missing or invalid
+            if not schema.speaker_column or schema.speaker_column not in headers:
+                char_header = next((h for h in headers if any(k in h.lower() for k in ["character", "speaker", "role"])), None)
+                if char_header:
+                    schema.speaker_column = char_header
+            if not schema.start_column or schema.start_column not in headers:
+                tcr_header = next((h for h in headers if any(k in h.lower() for k in ["tcr", "start", "time in", "tc in", "timecode"])), None)
+                if tcr_header:
+                    schema.start_column = tcr_header
+
             if not content_col:
                 raise ValueError("Could not automatically resolve Content (Dialogue) column. Mapped keys: Dialogue_Col=None, Continuity_Col=None, Scene_Col=None")
                 
@@ -369,6 +398,8 @@ class UniversalParserPipeline:
                 r'(\d{1,2}[:\s;]\d{2}[:\s;]\d{2}(?:[:\s;\.,]\d{2,3})?)'
             )
             
+            last_speaker = "UNKNOWN"
+            
             # 5. Deterministic Row-by-Row parsing with embedded subtitle extraction from content column
             for idx, row in enumerate(rows):
                 # Extract raw cell values
@@ -382,6 +413,8 @@ class UniversalParserPipeline:
                     row_speaker_str = str(row_speaker).strip().upper()
                     # Strip parentheticals from character name
                     row_speaker_str = re.sub(r'\(.*?\)', '', row_speaker_str).strip()
+                    if row_speaker_str:
+                        last_speaker = row_speaker_str
                 
                 # Row default shot start and end timecode
                 row_start_seconds = 0.0
@@ -404,7 +437,7 @@ class UniversalParserPipeline:
                     
                 lines = cell_text.split("\n")
                 
-                current_speaker = row_speaker_str if row_speaker_str else "UNKNOWN"
+                current_speaker = row_speaker_str if row_speaker_str else last_speaker
                 current_start_seconds = row_start_seconds
                 current_end_seconds = row_end_seconds
                 
@@ -440,6 +473,7 @@ class UniversalParserPipeline:
                             possible_speaker = no_paren_line.upper()
                             if DeterministicExtractor.is_valid_speaker_name(possible_speaker):
                                 current_speaker = possible_speaker
+                                last_speaker = possible_speaker
                                 continue # Skip speaker label from dialogue text
                             
                     # 3. Else, treat as dialogue text associated with current_speaker (ignore action-only blocks)
@@ -448,10 +482,9 @@ class UniversalParserPipeline:
                         continue
                         
                     # Strict row validation (Step 6):
-                    # - Missing speaker
-                    if not current_speaker or current_speaker == "UNKNOWN":
-                        skipped_count += 1
-                        continue
+                    # - Missing speaker fallback to UNKNOWN
+                    if not current_speaker:
+                        current_speaker = "UNKNOWN"
                         
                     # - Missing dialogue
                     if not dialogue_text:
@@ -475,12 +508,21 @@ class UniversalParserPipeline:
                     if diag_end <= diag_start:
                         diag_end = diag_start + 2.0
                         
+                    # Dynamically detect bilingual dialogue columns (Source + Dub)
+                    dialogue_cols = [h for h in headers if any(k in h.lower() for k in ["dialogue", "line", "text"])]
+                    original_txt = None
+                    if len(dialogue_cols) >= 2:
+                        source_col = next((h for h in dialogue_cols if h != content_col), dialogue_cols[0])
+                        original_txt = row.get(source_col) if source_col else None
+
                     # Valid line! Extract
                     characters_set.add(current_speaker)
                     dialogues_extracted.append(Dialogue(
                         id=str(uuid.uuid4()),
                         character_name=current_speaker,
-                        text=dialogue_text,
+                        text=original_txt if original_txt else dialogue_text,
+                        original_text=original_txt if original_txt else None,
+                        translated_text=dialogue_text if original_txt else None,
                         start_time=f"{diag_start:.3f}",
                         end_time=f"{diag_end:.3f}"
                     ))

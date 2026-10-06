@@ -98,6 +98,7 @@ class EpisodeSerializer(_AutoSerializer):
 class JobEpisodeMapSerializer(_AutoSerializer):
     job_name = serializers.CharField(source="job.name", read_only=True)
     episode_number = serializers.IntegerField(source="episode.episode_number", read_only=True)
+    season_number = serializers.IntegerField(source="episode.season.season_number", read_only=True, allow_null=True)
     episode_title = serializers.CharField(source="episode.title", read_only=True)
     series_name = serializers.CharField(source="episode.series.name", read_only=True)
     series_id = serializers.CharField(source="episode.series.id", read_only=True)
@@ -216,6 +217,12 @@ class LanguageCharacterActorHistorySerializer(_AutoSerializer):
 class ActorPreviousWorkSerializer(_AutoSerializer):
     class Meta(_AutoSerializer.Meta):
         model = m.ActorPreviousWork
+
+
+class WriterHistorySerializer(_AutoSerializer):
+    class Meta(_AutoSerializer.Meta):
+        model = m.WriterHistory
+        financial_fields = ['cost_per_episode']
 
 
 class JobCastingSerializer(_AutoSerializer):

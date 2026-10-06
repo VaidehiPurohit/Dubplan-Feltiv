@@ -18,6 +18,7 @@ import {
   message,
   Space,
   Badge,
+  Tooltip,
 } from 'antd';
 import {
   PlusOutlined,
@@ -73,7 +74,6 @@ const TYPE_FILTERS: { label: string; value: 'all' | Series['type'] }[] = [
   { label: 'All', value: 'all' },
   { label: 'Series', value: 'series' },
   { label: 'Movie', value: 'movie' },
-  { label: 'Collection', value: 'collection' },
 ];
 
 const CURRENCY_OPTIONS = [
@@ -216,9 +216,11 @@ const SeriesList = () => {
     
     // Apply search and status filter
     return seriesProjects.filter((project) => {
+      const seasonPrefix = project.season_number != null ? `s${project.season_number} ` : '';
       const nameMatch =
         (project.episode_title || '').toLowerCase().includes(projectSearchQuery.trim().toLowerCase()) ||
-        `Ep. ${project.episode_number || ''}`.toLowerCase().includes(projectSearchQuery.trim().toLowerCase()) ||
+        `ep. ${project.episode_number || ''}`.toLowerCase().includes(projectSearchQuery.trim().toLowerCase()) ||
+        `${seasonPrefix}ep. ${project.episode_number || ''}`.toLowerCase().includes(projectSearchQuery.trim().toLowerCase()) ||
         (project.language_name || '').toLowerCase().includes(projectSearchQuery.trim().toLowerCase());
 
       if (projectStatusFilter === 'casting') {
@@ -407,12 +409,51 @@ const SeriesList = () => {
     setSelectedDubLangIds(preselectedLangs);
   };
 
+  const renderMaxTagPlaceholder = (omittedValues: any[]) => {
+    const omittedNames = omittedValues.map((val) => {
+      const lang = languageMap.get(val.value);
+      return lang ? `${lang.language} (${lang.lang_code})` : val.label;
+    });
+    return (
+      <Tooltip title={omittedNames.join(', ')}>
+        <span className="cursor-pointer text-blue-600 font-medium">+{omittedValues.length} more</span>
+      </Tooltip>
+    );
+  };
+
+  const renderDubLangOptions = (options: Language[], selectedIds: string[]) => {
+    const selected = options.filter((l) => selectedIds.includes(l.id));
+    const unselected = options.filter((l) => !selectedIds.includes(l.id));
+
+    const nodes: React.ReactNode[] = [];
+    if (selected.length > 0) {
+      selected.forEach((l) => {
+        nodes.push(
+          <Option key={l.id} value={l.id}>
+            {l.language} ({l.lang_code})
+          </Option>
+        );
+      });
+      nodes.push(
+        <Option key="divider-selected" disabled style={{ color: '#999', fontSize: '11px', textAlign: 'center', cursor: 'default' }}>
+          ────────────────────
+        </Option>
+      );
+    }
+    unselected.forEach((l) => {
+      nodes.push(
+        <Option key={l.id} value={l.id}>
+          {l.language} ({l.lang_code})
+        </Option>
+      );
+    });
+    return nodes;
+  };
+
   const getTypeIcon = (type: Series['type']) => {
     switch (type) {
       case 'movie':
         return <VideoCameraOutlined className="text-xl text-blue-500" />;
-      case 'collection':
-        return <FolderOutlined className="text-xl text-orange-500" />;
       default:
         return <PlaySquareOutlined className="text-xl text-purple-500" />;
     }
@@ -462,7 +503,7 @@ const SeriesList = () => {
             className="w-full flex justify-between"
           >
             {TYPE_FILTERS.map((f) => (
-              <Radio.Button key={f.value} value={f.value} className="flex-1 text-center text-xs px-1">
+              <Radio.Button key={f.value} value={f.value} className="flex-1 flex items-center justify-center text-xs px-1 !h-[28px] !leading-none">
                 {f.label}
               </Radio.Button>
             ))}
@@ -717,7 +758,9 @@ const SeriesList = () => {
                         size="small"
                         title={
                           <div className="truncate pr-4 text-sm font-extrabold text-gray-950 dark:text-zinc-50">
-                            {selectedSeries.type === 'movie' ? `${project.language_name} Dub` : `Ep ${project.episode_number ?? '—'}: ${project.episode_title || 'Untitled'}`}
+                            {selectedSeries.type === 'movie' 
+                              ? `${project.language_name} Dub` 
+                              : `${project.season_number != null ? `S${project.season_number} · ` : ''}Ep ${project.episode_number ?? '—'}: ${project.episode_title || 'Untitled'}`}
                           </div>
                         }
                         extra={
@@ -733,7 +776,7 @@ const SeriesList = () => {
                                 type: 'project',
                                 name: selectedSeries.type === 'movie'
                                   ? `${project.series_name} — ${project.language_name} Dub`
-                                  : `${project.series_name} — Ep. ${project.episode_number} — ${project.language_name}`,
+                                  : `${project.series_name} — ${project.season_number != null ? `S${project.season_number} · ` : ''}Ep. ${project.episode_number} — ${project.language_name}`,
                               });
                             }}
                           >
@@ -798,14 +841,17 @@ const SeriesList = () => {
         okText="Create"
       >
         <Form form={createForm} layout="vertical" onFinish={handleCreateSubmit} requiredMark>
+          {/* Row 1: Title Name (full width) */}
           <Form.Item name="name" label="Title Name" rules={[{ required: true, message: 'Please input the title name' }]}>
             <Input placeholder="e.g. Stranger Things" />
           </Form.Item>
 
+          {/* Row 2: Description (full width) */}
           <Form.Item name="description" label="Description">
             <Input.TextArea rows={2} placeholder="Summarize the title, plot, or series premise..." />
           </Form.Item>
 
+          {/* Row 3: Type | Genre */}
           <div className="grid grid-cols-2 gap-4">
             <Form.Item
               name="type"
@@ -816,10 +862,16 @@ const SeriesList = () => {
               <Select>
                 <Option value="series">Series</Option>
                 <Option value="movie">Movie</Option>
-                <Option value="collection">Collection</Option>
               </Select>
             </Form.Item>
 
+            <Form.Item name="genre" label="Genre">
+              <Input placeholder="e.g. Sci-Fi, Drama" />
+            </Form.Item>
+          </div>
+
+          {/* Row 4: Source Language | Target Dub Languages */}
+          <div className="grid grid-cols-2 gap-4">
             <Form.Item
               name="source_language"
               label="Source Language"
@@ -833,13 +885,26 @@ const SeriesList = () => {
                 ))}
               </Select>
             </Form.Item>
+
+            <Form.Item label="Target Dub Languages" required tooltip="Select the dubbing languages">
+              <Select
+                mode="multiple"
+                placeholder="Select dub languages"
+                value={selectedDubLangIds}
+                onChange={setSelectedDubLangIds}
+                showSearch
+                optionFilterProp="children"
+                maxTagCount={2}
+                maxTagPlaceholder={renderMaxTagPlaceholder}
+                style={{ width: '100%' }}
+              >
+                {renderDubLangOptions(createDubLangOptions, selectedDubLangIds)}
+              </Select>
+            </Form.Item>
           </div>
 
+          {/* Row 5: Base Currency | Poster / Image */}
           <div className="grid grid-cols-2 gap-4">
-            <Form.Item name="genre" label="Genre">
-              <Input placeholder="e.g. Sci-Fi, Drama" />
-            </Form.Item>
-
             <Form.Item name="base_currency" label="Base Currency">
               <Select placeholder="Select currency">
                 {CURRENCY_OPTIONS.map((c) => (
@@ -849,55 +914,21 @@ const SeriesList = () => {
                 ))}
               </Select>
             </Form.Item>
+
+            <Form.Item label="Poster / Image">
+              <Upload
+                beforeUpload={(file) => {
+                  setCreatePosterFile(file);
+                  return false; // prevent automatic upload
+                }}
+                maxCount={1}
+                fileList={createPosterFile ? [createPosterFile] : []}
+                onRemove={() => setCreatePosterFile(null)}
+              >
+                <Button icon={<UploadOutlined />}>Select Poster Image File</Button>
+              </Upload>
+            </Form.Item>
           </div>
-
-          {/* Poster Upload Field */}
-          <Form.Item label="Poster / Image">
-            <Upload
-              beforeUpload={(file) => {
-                setCreatePosterFile(file);
-                return false; // prevent automatic upload
-              }}
-              maxCount={1}
-              fileList={createPosterFile ? [createPosterFile] : []}
-              onRemove={() => setCreatePosterFile(null)}
-            >
-              <Button icon={<UploadOutlined />}>Select Poster Image File</Button>
-            </Upload>
-          </Form.Item>
-
-          {/* Dub Language Chip Builder */}
-          <Form.Item label="Target Dub Languages" required tooltip="Select the dubbing languages to assign to this title">
-            <Select
-              mode="multiple"
-              placeholder="Select dub languages"
-              value={selectedDubLangIds}
-              onChange={setSelectedDubLangIds}
-              showSearch
-              optionFilterProp="children"
-              style={{ width: '100%' }}
-            >
-              {createDubLangOptions.map((l) => (
-                <Option key={l.id} value={l.id}>
-                  {l.language} ({l.lang_code})
-                </Option>
-              ))}
-            </Select>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {selectedDubLangIds.map((langId) => {
-                const lang = languageMap.get(langId);
-                return (
-                  <Tag
-                    key={langId}
-                    closable
-                    onClose={() => setSelectedDubLangIds((prev) => prev.filter((id) => id !== langId))}
-                  >
-                    {lang ? `${lang.language} (${lang.lang_code})` : 'Unknown'}
-                  </Tag>
-                );
-              })}
-            </div>
-          </Form.Item>
         </Form>
       </Modal>
 
@@ -915,14 +946,17 @@ const SeriesList = () => {
         okText="Save"
       >
         <Form form={editForm} layout="vertical" onFinish={handleEditSubmit} requiredMark>
+          {/* Row 1: Title Name (full width) */}
           <Form.Item name="name" label="Title Name" rules={[{ required: true, message: 'Please input the title name' }]}>
             <Input placeholder="e.g. Stranger Things" />
           </Form.Item>
 
+          {/* Row 2: Description (full width) */}
           <Form.Item name="description" label="Description">
             <Input.TextArea rows={2} placeholder="Summarize the title, plot, or series premise..." />
           </Form.Item>
 
+          {/* Row 3: Type | Genre */}
           <div className="grid grid-cols-2 gap-4">
             <Form.Item
               name="type"
@@ -932,10 +966,16 @@ const SeriesList = () => {
               <Select>
                 <Option value="series">Series</Option>
                 <Option value="movie">Movie</Option>
-                <Option value="collection">Collection</Option>
               </Select>
             </Form.Item>
 
+            <Form.Item name="genre" label="Genre">
+              <Input placeholder="e.g. Sci-Fi, Drama" />
+            </Form.Item>
+          </div>
+
+          {/* Row 4: Source Language | Target Dub Languages */}
+          <div className="grid grid-cols-2 gap-4">
             <Form.Item
               name="source_language"
               label="Source Language"
@@ -949,13 +989,26 @@ const SeriesList = () => {
                 ))}
               </Select>
             </Form.Item>
+
+            <Form.Item label="Target Dub Languages" required tooltip="Select the dubbing languages assigned to this title">
+              <Select
+                mode="multiple"
+                placeholder="Select dub languages"
+                value={selectedDubLangIds}
+                onChange={setSelectedDubLangIds}
+                showSearch
+                optionFilterProp="children"
+                maxTagCount={2}
+                maxTagPlaceholder={renderMaxTagPlaceholder}
+                style={{ width: '100%' }}
+              >
+                {renderDubLangOptions(editDubLangOptions, selectedDubLangIds)}
+              </Select>
+            </Form.Item>
           </div>
 
+          {/* Row 5: Base Currency | Poster / Image */}
           <div className="grid grid-cols-2 gap-4">
-            <Form.Item name="genre" label="Genre">
-              <Input placeholder="e.g. Sci-Fi, Drama" />
-            </Form.Item>
-
             <Form.Item name="base_currency" label="Base Currency">
               <Select placeholder="Select currency">
                 {CURRENCY_OPTIONS.map((c) => (
@@ -965,55 +1018,21 @@ const SeriesList = () => {
                 ))}
               </Select>
             </Form.Item>
+
+            <Form.Item label="Poster / Image" tooltip="Upload a new poster image file to override current one">
+              <Upload
+                beforeUpload={(file) => {
+                  setEditPosterFile(file);
+                  return false; // prevent automatic upload
+                }}
+                maxCount={1}
+                fileList={editPosterFile ? [editPosterFile] : []}
+                onRemove={() => setEditPosterFile(null)}
+              >
+                <Button icon={<UploadOutlined />}>Upload New Poster Image File</Button>
+              </Upload>
+            </Form.Item>
           </div>
-
-          {/* Poster Upload Field */}
-          <Form.Item label="Poster / Image" tooltip="Upload a new poster image file to override current one">
-            <Upload
-              beforeUpload={(file) => {
-                setEditPosterFile(file);
-                return false; // prevent automatic upload
-              }}
-              maxCount={1}
-              fileList={editPosterFile ? [editPosterFile] : []}
-              onRemove={() => setEditPosterFile(null)}
-            >
-              <Button icon={<UploadOutlined />}>Upload New Poster Image File</Button>
-            </Upload>
-          </Form.Item>
-
-          {/* Dub Language Chip Builder */}
-          <Form.Item label="Target Dub Languages" required tooltip="Select the dubbing languages assigned to this title">
-            <Select
-              mode="multiple"
-              placeholder="Select dub languages"
-              value={selectedDubLangIds}
-              onChange={setSelectedDubLangIds}
-              showSearch
-              optionFilterProp="children"
-              style={{ width: '100%' }}
-            >
-              {editDubLangOptions.map((l) => (
-                <Option key={l.id} value={l.id}>
-                  {l.language} ({l.lang_code})
-                </Option>
-              ))}
-            </Select>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {selectedDubLangIds.map((langId) => {
-                const lang = languageMap.get(langId);
-                return (
-                  <Tag
-                    key={langId}
-                    closable
-                    onClose={() => setSelectedDubLangIds((prev) => prev.filter((id) => id !== langId))}
-                  >
-                    {lang ? `${lang.language} (${lang.lang_code})` : 'Unknown'}
-                  </Tag>
-                );
-              })}
-            </div>
-          </Form.Item>
         </Form>
       </Modal>
     </div>

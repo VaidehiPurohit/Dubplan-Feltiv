@@ -277,6 +277,8 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
         asset = self.get_object()
         provider = request.data.get("provider") or request.data.get("ai_provider") or "gemini"
         raw_text = request.data.get("raw_text") or request.data.get("pasted_text")
+        print("request script_type:", request.data.get("script_type"))
+        script_type = request.data.get("script_type")
 
         if raw_text:
             # "Paste Text" flow — python_parser only accepts a file path, so
@@ -287,7 +289,10 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
         asset.error_log = None
         asset.delivery_scripts_status = "IN"  # "IN" for In Progress/Initiated
         asset.process_data = {"phase": "parsing"}
-        asset.save(update_fields=["error_log", "delivery_scripts_status", "process_data", "modified"])
+        if script_type in ["source", "dub"]:
+            asset.script_type = script_type
+        asset.save(update_fields=["error_log", "delivery_scripts_status", "process_data", "script_type", "modified"])
+        print("saved asset.script_type:", asset.script_type)
 
         # [Pilot bypass] Simply bypass Feltiv transcription/STT branch during parse so there are no conflicts
         if False and not asset.source_scripts_asset_id and asset.source_media_asset_id:
@@ -345,20 +350,25 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
                 file_path_to_parse = full_url
                 logger.info("[Parse View] Cloud script uploaded and resolved to: %s", file_path_to_parse)
             else:
-                # Resolve full HTTP/HTTPS URL or local path for normal scripts
+                # Resolve local file path (supports both FileSystemStorage and AzureStorage via temp download)
                 if script_asset_id:
-                    try:
-                        # Try resolving to a local absolute path to avoid HTTP deadlock in local dev
-                        file_path_to_parse = default_storage.path(script_asset_id)
-                    except (NotImplementedError, AttributeError):
-                        # Generate full URL from asset_id using default_storage
-                        raw_url = default_storage.url(script_asset_id)
-                        print(f"[TRACE] raw_url returned by default_storage.url: {repr(raw_url)}", flush=True)
-                        if raw_url.startswith("http://") or raw_url.startswith("https://"):
-                            file_path_to_parse = raw_url
-                        else:
-                            file_path_to_parse = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
-                        print(f"[TRACE] file_path_to_parse assigned: {repr(file_path_to_parse)}", flush=True)
+                    if os.path.isabs(script_asset_id):
+                        file_path_to_parse = script_asset_id
+                    else:
+                        try:
+                            file_path_to_parse = default_storage.path(script_asset_id)
+                        except (NotImplementedError, AttributeError):
+                            # Azure storage blob: download to a temporary local file
+                            import tempfile
+                            target_dir = tempfile.mkdtemp()
+                            file_name = os.path.basename(script_asset_id)
+                            local_tmp_path = os.path.join(target_dir, file_name)
+                            with default_storage.open(script_asset_id, "rb") as src_f, open(local_tmp_path, "wb") as dst_f:
+                                dst_f.write(src_f.read())
+                            file_path_to_parse = local_tmp_path
+                            logger.info("[Parse View] Azure storage blob downloaded locally to temp file: %s", file_path_to_parse)
+                        except Exception:
+                            file_path_to_parse = os.path.join(settings.MEDIA_ROOT, script_asset_id.lstrip("/"))
                 elif asset.source_scripts_link and (asset.source_scripts_link.startswith("http://") or asset.source_scripts_link.startswith("https://")):
                     file_path_to_parse = asset.source_scripts_link
                 else:
@@ -393,6 +403,8 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
                     job_asset_id=str(asset.id),
                     provider=provider,
                     video_path=video_url_to_parse,
+                    target_language=request.data.get("target_language"),
+                    script_type=request.data.get("script_type") or asset.script_type,
                 )
                 print("[Django core/views.py] parser returned result! Keys:", list(result.keys()) if result else None)
             except Exception as context_exc:
@@ -403,6 +415,8 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
                     job_asset_id=str(asset.id),
                     provider=provider,
                     video_path=None,
+                    target_language=request.data.get("target_language"),
+                    script_type=request.data.get("script_type") or asset.script_type,
                 )
                 print("[Django core/views.py] parser returned text-only result! Keys:", list(result.keys()) if result else None)
 

@@ -8,7 +8,7 @@ reimplementing flow bookkeeping.
 """
 
 from internal.models import JobFlowHeader
-from .models import JobFlowStatus
+from .models import JobFlowStatus, JobAsset
 
 
 def advance_stage(asset, stage_code: str, status: str = "completed", remarks: str = None, performed_by=None):

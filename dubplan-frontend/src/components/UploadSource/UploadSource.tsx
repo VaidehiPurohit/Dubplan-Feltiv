@@ -19,6 +19,7 @@ import { GoogleDriveProvider } from './providers/gdrive';
 import { OneDriveProvider } from './providers/onedrive';
 import { AmazonS3Provider } from './providers/s3';
 import { PublicUrlProvider } from './providers/url';
+import type { JobAsset } from '../../types/dubbing';
 
 const { Text, Paragraph, Title } = Typography;
 
@@ -26,6 +27,7 @@ export interface UploadSourceProps {
   type: 'script' | 'media' | 'video' | 'audio' | 'ccsl' | 'subtitle' | 'translation';
   accept?: string;
   assetId: string;
+  asset?: JobAsset;
   onSuccess?: () => void;
   disabled?: boolean;
 }
@@ -34,6 +36,7 @@ export const UploadSource: React.FC<UploadSourceProps> = ({
   type,
   accept,
   assetId,
+  asset,
   onSuccess,
   disabled,
 }) => {
@@ -43,6 +46,52 @@ export const UploadSource: React.FC<UploadSourceProps> = ({
   }, []);
 
   const draggerContainerRef = React.useRef<HTMLDivElement>(null);
+
+  const [fileList, setFileList] = useState<any[]>(() => {
+    const initialFiles: any[] = [];
+    if (asset?.source_scripts_file) {
+      const name = asset.source_scripts_file.split(/[/\\]/).pop() || asset.source_scripts_file;
+      initialFiles.push({
+        uid: '-1',
+        name,
+        status: 'done',
+        url: asset.source_scripts_link || undefined,
+      });
+    }
+    if (asset?.source_media_file) {
+      const name = asset.source_media_file.split(/[/\\]/).pop() || asset.source_media_file;
+      initialFiles.push({
+        uid: '-2',
+        name,
+        status: 'done',
+        url: asset.source_media_link || undefined,
+      });
+    }
+    return initialFiles;
+  });
+
+  React.useEffect(() => {
+    const initialFiles: any[] = [];
+    if (asset?.source_scripts_file) {
+      const name = asset.source_scripts_file.split(/[/\\]/).pop() || asset.source_scripts_file;
+      initialFiles.push({
+        uid: '-1',
+        name,
+        status: 'done',
+        url: asset.source_scripts_link || undefined,
+      });
+    }
+    if (asset?.source_media_file) {
+      const name = asset.source_media_file.split(/[/\\]/).pop() || asset.source_media_file;
+      initialFiles.push({
+        uid: '-2',
+        name,
+        status: 'done',
+        url: asset.source_media_link || undefined,
+      });
+    }
+    setFileList(initialFiles);
+  }, [asset?.source_scripts_file, asset?.source_media_file, asset?.source_scripts_link, asset?.source_media_link]);
 
   const triggerFilePicker = () => {
     console.log("[UploadSource] triggerFilePicker requested. Container status:", !!draggerContainerRef.current);
@@ -189,6 +238,7 @@ export const UploadSource: React.FC<UploadSourceProps> = ({
           <Upload.Dragger
             accept={accept}
             multiple={true}
+            fileList={fileList}
             showUploadList={{ showRemoveIcon: true }}
             customRequest={handleLocalUpload}
             disabled={disabled || isUploading}
@@ -198,10 +248,11 @@ export const UploadSource: React.FC<UploadSourceProps> = ({
             }}
             onChange={(info) => {
               console.log("[UploadSource] onChange executed. Current file status:", info.file.status, "FileList length:", info.fileList.length);
+              setFileList(info.fileList);
               
               // Coordinate concurrent uploads: check if all active files in the upload list have completed
               const allFinished = info.fileList.every(
-                (f) => f.status === 'done' || f.status === 'error'
+                (f) => f.status === 'done' || f.status === 'error' || !f.status
               );
               
               if (allFinished && info.fileList.length > 0) {

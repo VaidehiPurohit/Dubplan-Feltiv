@@ -26,8 +26,10 @@ import {
   Popconfirm,
   Tag,
   Space,
+  Row,
+  Col,
 } from 'antd';
-import { PlusOutlined, UserOutlined } from '@ant-design/icons';
+import { PlusOutlined, UserOutlined, SearchOutlined } from '@ant-design/icons';
 import apiInstance from '@utils/api';
 import { useAuth } from '@contexts/AuthContext';
 
@@ -495,17 +497,20 @@ export default function UsersPage() {
           <Text type="secondary" className="text-gray-500 dark:text-zinc-400 text-xs font-medium">Manage administrator and manager access to DubPlan</Text>
         </div>
         
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
-          <Input.Search
+        <div className="flex flex-row items-center gap-3 w-full md:w-auto">
+          <Input
             placeholder="Search by name or email..."
             allowClear
+            size="large"
+            prefix={<SearchOutlined className="text-gray-400 mr-1.5" />}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full sm:w-72 md:w-80 search-input-yellow"
+            className="w-full sm:w-[320px] search-input-yellow"
           />
           {canManageUsers && (
             <Button
               type="primary"
+              size="large"
               icon={<PlusOutlined />}
               onClick={() => {
                 setEditingUser(null);
@@ -516,7 +521,7 @@ export default function UsersPage() {
                 });
                 setIsModalOpen(true);
               }}
-              className="font-semibold bg-[#F0C530] border-[#F0C530] text-black hover:bg-amber-400 dark:hover:bg-amber-400 w-full sm:w-auto"
+              className="font-semibold bg-[#F0C530] border-[#F0C530] text-black hover:bg-amber-400 dark:hover:bg-amber-400 shrink-0"
             >
               Invite User
             </Button>
@@ -577,6 +582,7 @@ export default function UsersPage() {
           requiredMark={false}
           style={{ marginTop: '16px' }}
         >
+          {/* Row 1: Email Address (full width) */}
           <Form.Item
             name="email"
             label="Email Address"
@@ -588,50 +594,63 @@ export default function UsersPage() {
             <Input placeholder="email@example.com" disabled={editingUser !== null} />
           </Form.Item>
 
-          <Form.Item
-            name="first_name"
-            label="First Name"
-            rules={[{ required: true, message: 'First name is required' }]}
-          >
-            <Input placeholder="First Name" />
-          </Form.Item>
+          {/* Row 2: First Name | Last Name */}
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="first_name"
+                label="First Name"
+                rules={[{ required: true, message: 'First name is required' }]}
+              >
+                <Input placeholder="First Name" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="last_name"
+                label="Last Name"
+                rules={[{ required: true, message: 'Last name is required' }]}
+              >
+                <Input placeholder="Last Name" />
+              </Form.Item>
+            </Col>
+          </Row>
 
-          <Form.Item
-            name="last_name"
-            label="Last Name"
-            rules={[{ required: true, message: 'Last name is required' }]}
-          >
-            <Input placeholder="Last Name" />
-          </Form.Item>
+          {/* Row 3: Organisation / Tenant | System Role */}
+          <Row gutter={16}>
+            <Col span={12}>
+              {/* Entity picker: locked and read-only to clearly communicate organisation assignment */}
+              <Form.Item
+                name="entity_id"
+                label="Organisation / Tenant"
+                rules={[{ required: true }]}
+                initialValue={currentUser?.entity}
+              >
+                <Select disabled value={currentUser?.entity} className="w-full">
+                  {currentUser?.entity && (
+                    <Select.Option key={currentUser.entity} value={currentUser.entity}>
+                      {currentUser.entity_name || 'Organisation'} 🔒
+                    </Select.Option>
+                  )}
+                </Select>
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="role_code"
+                label="System Role"
+                rules={[{ required: true, message: 'Role is required' }]}
+              >
+                <Select disabled={editingUser?.role_map?.role_type?.code === 'admin'} className="w-full">
+                  <Select.Option value="admin">Admin — Full Control</Select.Option>
+                  <Select.Option value="manager">Manager — Production Access</Select.Option>
+                  <Select.Option value="user">User — Standard Access</Select.Option>
+                </Select>
+              </Form.Item>
+            </Col>
+          </Row>
 
-          {/* Entity picker: locked and read-only to clearly communicate organisation assignment */}
-          <Form.Item
-            name="entity_id"
-            label="Organisation / Tenant"
-            rules={[{ required: true }]}
-            initialValue={currentUser?.entity}
-          >
-            <Select disabled value={currentUser?.entity}>
-              {currentUser?.entity && (
-                <Select.Option key={currentUser.entity} value={currentUser.entity}>
-                  {currentUser.entity_name || 'Organisation'} 🔒
-                </Select.Option>
-              )}
-            </Select>
-          </Form.Item>
-
-          <Form.Item
-            name="role_code"
-            label="System Role"
-            rules={[{ required: true, message: 'Role is required' }]}
-          >
-            <Select disabled={editingUser?.role_map?.role_type?.code === 'admin'}>
-              <Select.Option value="admin">Admin — Full Control</Select.Option>
-              <Select.Option value="manager">Manager — Production Access</Select.Option>
-              <Select.Option value="user">User — Standard Access</Select.Option>
-            </Select>
-          </Form.Item>
-
+          {/* Row 4: Assigned Projects (full width) */}
           {selectedRoleCode !== 'admin' && (
             <Form.Item
               name="project_ids"

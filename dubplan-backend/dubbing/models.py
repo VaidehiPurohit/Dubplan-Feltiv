@@ -1,4 +1,5 @@
 from django.db import models
+from django.core.exceptions import ValidationError
 
 from internal.models import CustomTimeStampedModel, CustomTimeStampedActivatorModel, Language
 from core.models import ProjectHeader, JobHeader, JobAsset
@@ -24,7 +25,6 @@ class Series(CustomTimeStampedActivatorModel):
     TYPE_CHOICES = (
         ("series", "Series"),
         ("movie", "Movie"),
-        ("collection", "Collection"),
     )
 
     name = models.CharField(max_length=200)
@@ -355,6 +355,39 @@ class ActorPreviousWork(CustomTimeStampedModel):
 
     def __str__(self):
         return f"{self.actor} - {self.project_title}"
+
+
+class WriterHistory(CustomTimeStampedModel):
+    CONTENT_TYPE_CHOICES = (
+        ("series", "Series"),
+        ("movie", "Movie"),
+    )
+    writer = models.ForeignKey("dubbing.Writer", on_delete=models.CASCADE, related_name="history")
+    content_type = models.CharField(max_length=20, choices=CONTENT_TYPE_CHOICES, default="series")
+    project_title = models.CharField(max_length=200)
+    role_type = models.CharField(max_length=50, null=True, blank=True)
+    language = models.CharField(max_length=100, null=True, blank=True)
+    year = models.PositiveIntegerField(null=True, blank=True)
+    episode_count = models.PositiveIntegerField(null=True, blank=True)
+    cost_per_episode = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    notes = models.TextField(null=True, blank=True)
+    entity = models.ForeignKey(
+        "account.EntityMaster", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    def clean(self):
+        super().clean()
+        if self.content_type == "movie":
+            self.episode_count = 1
+        elif self.content_type == "series" and (not self.episode_count or self.episode_count < 1):
+            raise ValidationError({"episode_count": "Episode count must be greater than 0 for series."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.writer.name} - {self.project_title} ({self.content_type})"
 
 
 class Writer(CustomTimeStampedModel):

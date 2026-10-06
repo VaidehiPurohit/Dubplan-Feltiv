@@ -49,10 +49,11 @@ export interface JobEpisodeMap {
   casting_initialized: boolean;
   job_name?: string;
   episode_number?: number;
+  season_number?: number | null;
   episode_title?: string;
   series_name?: string;
   series_id?: string;
-  series_type?: 'series' | 'movie' | 'collection';
+  series_type?: 'series' | 'movie';
   language_name?: string;
   language_code?: string;
 }
@@ -163,6 +164,21 @@ export interface ActorPreviousWork {
   work_status: string | null;
   notes: string | null;
   cost_per_hour: number | null;
+}
+
+export interface WriterPreviousWork {
+  id: string;
+  writer: string;
+  content_type: 'series' | 'movie';
+  project_title: string;
+  role_type: 'Script Writer' | 'Dialogue Writer' | 'Adaptation Writer';
+  language: string;
+  year: number;
+  episode_count: number;
+  cost_per_episode: number;
+  notes?: string;
+  created?: string;
+  modified?: string;
 }
 
 export interface Writer {

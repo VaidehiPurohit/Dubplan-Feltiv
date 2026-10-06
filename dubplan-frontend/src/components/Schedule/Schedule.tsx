@@ -23,6 +23,7 @@ import {
   message,
   Popconfirm,
   Badge,
+  Popover,
 } from 'antd';
 import { EditableTimePicker } from '../EditableTimePicker/EditableTimePicker';
 import {
@@ -152,21 +153,11 @@ const Schedule = () => {
   const [roomId, setRoomId] = useState<string | undefined>(undefined);
   const [feedbackSession, setFeedbackSession] = useState<RecordingSession | null>(null);
   const [trackerSession, setTrackerSession] = useState<RecordingSession | null>(null);
-  const [expandedSessionIds, setExpandedSessionIds] = useState<Set<string>>(new Set());
 
   // Modal State
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<RecordingSession | null>(null);
   const [selectedCastingIds, setSelectedCastingIds] = useState<string[]>([]);
-
-  const toggleExpandSession = (sessionId: string) => {
-    setExpandedSessionIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(sessionId)) next.delete(sessionId);
-      else next.add(sessionId);
-      return next;
-    });
-  };
 
   const startDate = useMemo(() => dayjs().format('YYYY-MM-DD'), []);
   const endDate = useMemo(
@@ -732,45 +723,60 @@ const Schedule = () => {
                   >
                     <div className="space-y-2.5 pb-2 text-xs">
                       {/* Character <-> Actor assignments (Supports Multi-Character list!) */}
-                      <div className="bg-slate-50 dark:bg-zinc-800/40 p-2.5 rounded border border-gray-200/70 dark:border-zinc-700/50 min-h-[82px] flex flex-col justify-between">
-                        <div className="text-[10px] text-gray-500 dark:text-gray-400 font-extrabold uppercase tracking-wider mb-1">Recording Focus</div>
-                        <div className={`pr-0.5 ${costs.castingIds.length === 1 && !expandedSessionIds.has(session.id) ? 'flex items-center my-auto' : 'space-y-1.5'}`}>
-                          {costs.castingIds.length === 0 ? (
-                            <div className="text-gray-400 dark:text-gray-500 italic">No casting assigned</div>
-                          ) : (
-                            (() => {
-                              const isExpanded = expandedSessionIds.has(session.id);
-                              const visibleCastings = isExpanded ? costs.castingIds : costs.castingIds.slice(0, 2);
-                              const remainingCount = costs.castingIds.length - 2;
-                              return (
-                                <div className="w-full space-y-1.5">
-                                  {visibleCastings.map((jcId) => {
+                      <div className="bg-slate-50 dark:bg-zinc-800 p-2.5 rounded border border-gray-200/70 dark:border-zinc-700 min-h-[86px] flex flex-col justify-between overflow-hidden">
+                        <div>
+                          <div className="text-[10px] text-gray-500 dark:text-gray-400 font-extrabold uppercase tracking-wider mb-0.5">Recording Focus</div>
+                          <div className="pr-0.5">
+                            {costs.castingIds.length === 0 ? (
+                              <div className="text-gray-400 dark:text-gray-500 italic text-xs">No casting assigned</div>
+                            ) : (
+                              (() => {
+                                const firstJcId = costs.castingIds[0];
+                                const casting = jobCastings.find((jc) => jc.id === firstJcId);
+                                const char = casting ? characterMap.get(casting.character) ?? '—' : '—';
+                                const actor = casting ? actorMap.get(casting.actor) ?? '—' : '—';
+                                return (
+                                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 w-full">
+                                    <span className="font-semibold text-gray-900 dark:text-gray-100 truncate text-xs" title={char}>{char}</span>
+                                    <span className="text-gray-400 text-[10px] px-0.5 select-none text-center">↔</span>
+                                    <span className="font-semibold text-gray-900 dark:text-gray-100 text-right truncate text-xs" title={actor}>{actor}</span>
+                                  </div>
+                                );
+                              })()
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Summary slot with flex items-center justify-between, ~34px height, perfectly centered */}
+                        <div className={`flex items-center justify-between h-[34px] border-t border-t-gray-200/50 dark:border-t-zinc-700/50 text-[11px] text-gray-500 dark:text-gray-400 font-medium w-full ${costs.castingIds.length <= 1 ? 'invisible' : ''}`}>
+                          <span className="truncate">👥 {costs.castingIds.length} participants</span>
+                          {costs.castingIds.length > 1 && (
+                            <Popover
+                              content={
+                                <div className="space-y-1.5 min-w-[220px] max-h-60 overflow-y-auto pr-1">
+                                  <div className="text-xs font-bold text-gray-700 dark:text-gray-300 pb-1 border-b border-gray-100 dark:border-zinc-700">All Participants</div>
+                                  {costs.castingIds.map((jcId) => {
                                     const casting = jobCastings.find((jc) => jc.id === jcId);
                                     const char = casting ? characterMap.get(casting.character) ?? '—' : '—';
                                     const actor = casting ? actorMap.get(casting.actor) ?? '—' : '—';
                                     return (
-                                      <div key={jcId} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-b-gray-200/50 dark:border-b-zinc-700/30 pb-1 last:border-0 last:pb-0">
+                                      <div key={jcId} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs py-1 border-b border-b-gray-100 dark:border-b-zinc-800 last:border-0">
                                         <span className="font-semibold text-gray-900 dark:text-gray-100 truncate" title={char}>{char}</span>
-                                        <span className="text-gray-400 text-[10px] px-1 select-none text-center">↔</span>
+                                        <span className="text-gray-400 text-[10px] px-0.5 select-none text-center">↔</span>
                                         <span className="font-semibold text-gray-900 dark:text-gray-100 text-right truncate" title={actor}>{actor}</span>
                                       </div>
                                     );
                                   })}
-                                  {costs.castingIds.length > 2 && (
-                                    <div className="pt-1 text-right">
-                                      <Button
-                                        type="link"
-                                        size="small"
-                                        className="p-0 h-auto text-[11px] font-medium"
-                                        onClick={() => toggleExpandSession(session.id)}
-                                      >
-                                        {isExpanded ? 'Show less' : `+${remainingCount} more (Show all)`}
-                                      </Button>
-                                    </div>
-                                  )}
                                 </div>
-                              );
-                            })()
+                              }
+                              title={null}
+                              trigger="click"
+                              placement="bottomRight"
+                            >
+                              <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 cursor-pointer hover:underline py-1">
+                                View →
+                              </span>
+                            </Popover>
                           )}
                         </div>
                       </div>

@@ -24,7 +24,6 @@ const { Option } = Select;
 const TYPE_LABELS: Record<string, string> = {
   series: 'TV Series',
   movie: 'Movie',
-  collection: 'Movie Collection',
 };
 
 const SKILL_LABELS: Record<string, string> = {
@@ -568,8 +567,8 @@ export default function SeriesDetailPage() {
 
   const showSeasons = seriesData.type === 'series';
   const showEpisodes = seriesData.type !== 'movie';
-  const episodeLabel = seriesData.type === 'collection' ? 'Movie' : 'Episode';
-  const episodeLabelPlural = seriesData.type === 'collection' ? 'Movies' : 'Episodes';
+  const episodeLabel = 'Episode';
+  const episodeLabelPlural = 'Episodes';
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -602,7 +601,7 @@ export default function SeriesDetailPage() {
       <Row gutter={[24, 24]}>
         <Col xs={24} lg={16} className="space-y-6">
           {/* TOOLBAR FOR SEARCH FILTER & EPISODES SORTING */}
-          <div className="flex flex-wrap items-center justify-between gap-4 bg-gray-50 p-2.5 rounded-lg border border-gray-100">
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-gray-50 dark:bg-[#1f1f1f] p-2.5 rounded-lg border border-gray-100 dark:border-[#303030]">
             {dubLanguages.length > 1 ? (
               <div className="flex items-center gap-2">
                 <GlobalOutlined className="text-gray-400" />
@@ -941,7 +940,7 @@ export default function SeriesDetailPage() {
         onCancel={() => setIsSeasonModalOpen(false)}
         onOk={() => seasonForm.submit()}
         confirmLoading={createSeason.isLoading}
-        width={680}
+        width={520}
         bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
         cancelText="Cancel"
         okText="Create"
@@ -1024,7 +1023,7 @@ export default function SeriesDetailPage() {
         cancelButtonProps={{ disabled: addDubLanguage.isLoading }}
         closable={!addDubLanguage.isLoading}
         maskClosable={!addDubLanguage.isLoading}
-        width={680}
+        width={520}
         bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
         cancelText="Cancel"
         okText="Add"
@@ -1087,7 +1086,7 @@ export default function SeriesDetailPage() {
         }}
         onOk={() => assignWriterForm.submit()}
         confirmLoading={assignWritersMutation.isLoading}
-        width={680}
+        width={780}
         bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
         cancelText="Cancel"
         okText="Save"
@@ -1115,7 +1114,7 @@ export default function SeriesDetailPage() {
         }}
         onOk={() => assignUserForm.submit()}
         confirmLoading={assignUsersMutation.isLoading}
-        width={680}
+        width={780}
         bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
         cancelText="Cancel"
         okText="Save"

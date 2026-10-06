@@ -204,3 +204,33 @@ def test_speaker_name_validation():
     assert DeterministicExtractor.is_valid_speaker_name("FADE UP FROM BLACK") is False
     assert DeterministicExtractor.is_valid_speaker_name("WMS PROFILE THAI CLIMBER") is False
     assert DeterministicExtractor.is_valid_speaker_name("HAND HOOKS ROPE") is False
+
+def test_shield_dub_script_format():
+    # Test Shield Episode 101 style structure with metadata rows, blank TCR reuse, and bilingual columns
+    raw_data = {
+        "type": "table",
+        "headers": ["TCR", "English Character", "English Dialogue", "Hindi Dialogue"],
+        "rows": [
+            {"TCR": "3/19/02 - EPISODE #101", "English Character": "", "English Dialogue": "", "Hindi Dialogue": ""},
+            {"TCR": "00:01", "English Character": "ACEVEDA", "English Dialogue": "Mister Esteana claims you used excessive force.", "Hindi Dialogue": "Mister Esteana का दावा है कि तुमने मारपीट की।"},
+            {"TCR": "", "English Character": "MACKEY", "English Dialogue": "You take it up with Gilroy.", "Hindi Dialogue": "Gilroy से बात करो।"}
+        ]
+    }
+    
+    schema = DocumentSchema(
+        document_type="Dub Script",
+        layout="table",
+        speaker_column="English Character",
+        dialogue_column="Hindi Dialogue",
+        start_column="TCR",
+        fps=24.0,
+        language="hi"
+    )
+    
+    dialogues, characters, scenes, metrics = DeterministicExtractor.extract(raw_data, schema)
+    assert len(dialogues) == 2
+    assert dialogues[0].character_name == "ACEVEDA"
+    assert dialogues[0].text == "Mister Esteana का दावा है कि तुमने मारपीट की।"
+    assert dialogues[1].character_name == "MACKEY"
+    assert dialogues[1].text == "Gilroy से बात करो।"
+

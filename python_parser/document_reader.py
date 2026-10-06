@@ -214,45 +214,136 @@ class DocumentReader:
     def _read_docx(path: Path) -> Dict[str, Any]:
         doc = docx.Document(path)
         
-        # If DOCX contains tables, extract the tables as a primary structured source
+        # If DOCX contains tables, extract the tables as a primary structured source with smart header detection
         if doc.tables:
-            print(f"[DocumentReader] DOCX contains {len(doc.tables)} tables. Parsing structured table layout.")
+            print(f"[DocumentReader] DOCX contains {len(doc.tables)} tables. Parsing structured table layout with smart header detection.")
             rows = []
-            headers = []
+            master_headers = []
+            keyword_list = {
+                "tcr", "character", "speaker", "dialogue", "line", "content", 
+                "english character", "english dialogue", "hindi dialogue", "tamil dialogue",
+                "telugu dialogue", "malayalam dialogue", "kannada dialogue", "bengali dialogue",
+                "marathi dialogue", "start time", "end time", "timecode", "tc"
+            }
             
-            # Use the first table to establish headers
-            first_table = doc.tables[0]
-            if len(first_table.rows) > 0:
-                seen_header_cells = set()
-                headers = []
-                for idx, cell in enumerate(first_table.rows[0].cells):
-                    cell_id = cell._tc
-                    if cell_id not in seen_header_cells:
-                        seen_header_cells.add(cell_id)
-                        headers.append(cell.text.strip())
-                    else:
-                        headers.append("")
-                # Fallback to col_0, col_1 if headers are empty/duplicate
-                headers = [h if h else f"col_{idx}" for idx, h in enumerate(headers)]
+            metadata_skip_phrases = {
+                "various scenes", "episode", "previously on", "!!", "sr. no", "scene no"
+            }
+            
+            last_tcr = ""
+            
+            for t_idx, table in enumerate(doc.tables):
+                if not table.rows:
+                    continue
+                    
+                # 1. Smart Header Detection: scan first 5 rows of the table
+                header_row_idx = -1
+                best_score = -1
+                detected_table_headers = []
                 
-            for table in doc.tables:
-                for idx, row in enumerate(table.rows):
-                    if table == doc.tables[0] and idx == 0:
-                        continue # Skip header row of first table
+                scan_limit = min(5, len(table.rows))
+                for r_idx in range(scan_limit):
+                    row_cells = table.rows[r_idx].cells
+                    seen_cells = set()
+                    row_texts = []
+                    for cell in row_cells:
+                        if cell._tc not in seen_cells:
+                            seen_cells.add(cell._tc)
+                            row_texts.append(cell.text.strip().lower())
+                        else:
+                            row_texts.append("")
+                            
+                    # Calculate keyword match score
+                    score = 0
+                    has_core_keyword = False
+                    for text in row_texts:
+                        if not text:
+                            continue
+                        if any(kw in text for kw in ["tcr", "character", "speaker", "dialogue", "line"]):
+                            has_core_keyword = True
+                        if any(kw in text for kw in keyword_list):
+                            score += 1
+                            
+                    if has_core_keyword and score > best_score:
+                        best_score = score
+                        header_row_idx = r_idx
+                        # Build headers for this table
+                        seen_header_cells = set()
+                        h_list = []
+                        for cell in row_cells:
+                            cell_id = cell._tc
+                            if cell_id not in seen_header_cells:
+                                seen_header_cells.add(cell_id)
+                                h_list.append(cell.text.strip())
+                            else:
+                                h_list.append("")
+                        detected_table_headers = [h if h else f"col_{i}" for i, h in enumerate(h_list)]
+                        
+                if header_row_idx == -1:
+                    print(f"[DocumentReader] Table {t_idx}: No valid header row found in first {scan_limit} rows. Skipping table.")
+                    continue
+                    
+                print(f"[DocumentReader] Table {t_idx}: Detected header at row {header_row_idx}: {detected_table_headers}")
+                
+                if not master_headers:
+                    master_headers = detected_table_headers
+                    
+                # Identify TCR / start column index if present
+                tcr_col_indices = [i for i, h in enumerate(detected_table_headers) if any(k in h.lower() for k in ["tcr", "start", "time in", "tc in", "timecode"])]
+                
+                # 2. Parse data rows after header_row_idx
+                for r_idx in range(header_row_idx + 1, len(table.rows)):
+                    row = table.rows[r_idx]
                     row_data = {}
                     seen_row_cells = set()
+                    row_non_empty_count = 0
+                    row_full_text = ""
+                    
                     for col_idx, cell in enumerate(row.cells):
-                        col_name = headers[col_idx] if col_idx < len(headers) else f"col_{col_idx}"
+                        col_name = detected_table_headers[col_idx] if col_idx < len(detected_table_headers) else f"col_{col_idx}"
                         cell_id = cell._tc
                         if cell_id not in seen_row_cells:
                             seen_row_cells.add(cell_id)
-                            row_data[col_name] = cell.text.strip()
+                            val = cell.text.strip()
+                            row_data[col_name] = val
+                            if val:
+                                row_non_empty_count += 1
+                                row_full_text += f" {val}"
                         else:
                             row_data[col_name] = ""
+                            
+                    # Skip completely empty rows
+                    if row_non_empty_count == 0:
+                        continue
+                        
+                    # Skip metadata / decoration rows
+                    row_full_lower = row_full_text.lower()
+                    is_metadata = False
+                    for phrase in metadata_skip_phrases:
+                        if phrase in row_full_lower and not any(d_kw in row_full_lower for d_kw in ["dialogue", "said", "says", "speaking"] or len(row_full_lower.split()) > 8):
+                            if "!! " in row_full_lower or row_full_lower.strip() in ["various scenes", "episode", "previously on"]:
+                                is_metadata = True
+                                break
+                    if is_metadata:
+                        continue
+                        
+                    # Blank Timecode (TCR) reuse
+                    for tcr_col in tcr_col_indices:
+                        tcr_col_name = detected_table_headers[tcr_col] if tcr_col < len(detected_table_headers) else f"col_{tcr_col}"
+                        current_tcr = row_data.get(tcr_col_name, "")
+                        if not current_tcr and last_tcr:
+                            row_data[tcr_col_name] = last_tcr
+                        elif current_tcr:
+                            last_tcr = current_tcr
+                            
                     rows.append(row_data)
+                    
+            if not master_headers:
+                master_headers = [f"col_{i}" for i in range(7)]
+                
             return {
                 "type": "table",
-                "headers": headers,
+                "headers": master_headers,
                 "rows": rows
             }
             

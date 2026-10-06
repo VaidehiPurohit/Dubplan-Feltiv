@@ -18,7 +18,7 @@ PARSE_TIMEOUT_SEC = 300  # 5 minutes, matches pythonParser.ts's PARSE_TIMEOUT_MS
 MAX_RETRIES = 2
 
 
-def parse_script(file_path: str, job_asset_id: str, provider: str, video_path: str = None) -> dict:
+def parse_script(file_path: str, job_asset_id: str, provider: str, video_path: str = None, target_language: str = None, script_type: str = None) -> dict:
     print(f"[TRACE] parser_client.py file_path received as argument: {repr(file_path)}", flush=True)
     last_error = None
     for attempt in range(MAX_RETRIES + 1):
@@ -26,7 +26,11 @@ def parse_script(file_path: str, job_asset_id: str, provider: str, video_path: s
             logger.info("[Python Parser] Attempt %s/%s for job_asset_id: %s, script file_path: %s", attempt + 1, MAX_RETRIES + 1, job_asset_id, file_path)
             
             payload = {"path": file_path, "provider": provider}
-            print(f"[TRACE] parser_client.py payload['path'] assigned: {repr(payload['path'])}", flush=True)
+            if target_language:
+                payload["target_language"] = target_language
+            if script_type:
+                payload["script_type"] = script_type
+            print(f"[TRACE] parser_client.py payload: {payload}", flush=True)
             if video_path:
                 payload["video_path"] = video_path
                 logger.info("[Python Parser] Including video_path in payload: %s", video_path)

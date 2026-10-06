@@ -294,7 +294,7 @@ const ProjectDashboard = () => {
               </h2>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-gray-500">
                 <span className="font-semibold text-gray-700 text-sm">
-                  {jobEpisodeMap?.series_type === 'movie' ? '' : `Episode ${jobEpisodeMap?.episode_number ?? '—'} • `}{jobEpisodeMap?.language_name ?? '—'}
+                  {jobEpisodeMap?.series_type === 'movie' ? '' : `${jobEpisodeMap?.season_number != null ? `S${jobEpisodeMap.season_number} · ` : ''}Episode ${jobEpisodeMap?.episode_number ?? '—'} • `}{jobEpisodeMap?.language_name ?? '—'}
                 </span>
                 <span className="text-gray-300">|</span>
                 <span>Code: <code className="bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded text-xs font-extrabold text-amber-800 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40">{job?.code}</code></span>

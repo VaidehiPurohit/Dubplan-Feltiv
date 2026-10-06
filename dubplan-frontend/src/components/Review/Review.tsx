@@ -100,6 +100,8 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
     { enabled: !!assetId }
   );
 
+  const isDubScript = asset?.script_type === 'dub';
+
   const { data: characters, isLoading: isCharactersLoading, isError: isCharactersError } =
     useQuery<Character[]>(
       ['characters', assetId],
@@ -107,7 +109,6 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
       { enabled: !!assetId }
     );
   const characterList = useMemo(() => characters ?? [], [characters]);
-  const isDubScript = asset?.script_type === 'dub';
 
   // Fetch all dialogues globally for the entire script asset in a single, optimized chronological API call
   const { data: allDialoguesData, isLoading: isDialoguesLoading, isError: isDialoguesError } = useQuery(
@@ -914,6 +915,13 @@ const MediaReviewWorkspace = ({ assetId }: { assetId: string }) => {
                 <Empty description="No matching dialogue lines found" />
               ) : (
                 filteredLines.map((line) => {
+                  console.log({
+                    scriptType: asset?.script_type,
+                    isDubScript,
+                    content: line.content,
+                    translated: line.translated_text,
+                    renderedValue: isDubScript ? line.translated_text : line.content,
+                  });
                   const isExpanded = expandedTranslationId === line.id;
                   const isTranslating = translatingId === line.id;
                   const wordsCount = line.content.trim().split(/\s+/).filter(Boolean).length;

@@ -10,7 +10,7 @@ import axios from 'axios';
 
 const baseURL =
   process.env.NEXT_PUBLIC_SERVER_URL ??
-  'https://dev-content-analyser-webapp-cjh4gjckg0f8gmar.centralindia-01.azurewebsites.net/api/v1/';
+  'http://localhost:8000/api/v1/';
 
 let memoryCsrfToken: string | null = null;
 

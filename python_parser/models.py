@@ -19,6 +19,8 @@ class Dialogue(BaseModel):
     id: str
     character_name: Optional[str] = None
     text: str
+    original_text: Optional[str] = None
+    translated_text: Optional[str] = None
     scene_number: Optional[str] = None
     timestamp: Optional[str] = None
     start_time: Optional[str] = None

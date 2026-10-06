@@ -221,8 +221,9 @@ def materialize_script(job_asset, process_data: dict) -> list:
             existing_dialogues = list(Dialogue.objects.filter(character=character).order_by("line_number", "id"))
             print(f"[DIAG_MATERIALIZE] Loaded {len(existing_dialogues)} existing dialogues for '{name}'.", flush=True)
             
-            # Build dictionaries to avoid nested O(n^2) comparisons
+            # Build dictionaries and lookups to avoid nested O(n^2) comparisons
             dialogues_by_line_number = {d.line_number: d for d in existing_dialogues}
+            dialogues_by_script_order = {d.script_order: d for d in existing_dialogues if d.script_order is not None}
             
             # Keep track of matched dialogue IDs in this re-parse run
             matched_existing_ids = set()
@@ -248,49 +249,50 @@ def materialize_script(job_asset, process_data: dict) -> list:
                 if idx % 100 == 0 or idx == len(char_dialogues) - 1:
                     print(f"  [DIAG_MATERIALIZE] [CHAR '{name}'] Matching dialogue {idx+1}/{len(char_dialogues)}: '{pd_text[:30]}...'...", flush=True)
 
-                # Pass 1: Try exact line_number and normalized text match
-                cand_by_line = dialogues_by_line_number.get(target_line_number)
-                if cand_by_line and cand_by_line.id not in matched_existing_ids:
-                    if normalize_text(cand_by_line.content) == norm_pd:
+                # Pass 1: Match by script_order (preferred)
+                if target_script_order is not None:
+                    cand_by_order = dialogues_by_script_order.get(target_script_order)
+                    if cand_by_order and cand_by_order.id not in matched_existing_ids:
+                        best_match = cand_by_order
+
+                # Pass 2: Match by line_number
+                if not best_match:
+                    cand_by_line = dialogues_by_line_number.get(target_line_number)
+                    if cand_by_line and cand_by_line.id not in matched_existing_ids:
                         best_match = cand_by_line
 
-                # Pass 2: Try exact normalized content match anywhere
-                if not best_match:
-                    for d_idx, d in enumerate(existing_dialogues):
+                # Pass 3: Match by TCR / timecode (start_time within 0.05s tolerance)
+                if not best_match and pd_start is not None:
+                    for d in existing_dialogues:
                         if d.id in matched_existing_ids:
                             continue
-                        if normalize_text(d.content) == norm_pd:
+                        if d.start_time is not None and abs(d.start_time - pd_start) < 0.05:
                             best_match = d
                             break
 
-                # Pass 3: Try timestamp match within small tolerance (if timestamps available)
-                if not best_match and pd_start is not None and pd_end is not None:
-                    for d_idx, d in enumerate(existing_dialogues):
-                        if d.id in matched_existing_ids:
-                            continue
-                        if d.start_time is not None and d.end_time is not None:
-                            if abs(d.start_time - pd_start) < 0.05 and abs(d.end_time - pd_end) < 0.05:
-                                best_match = d
-                                break
-
-                # Pass 4: Try candidate at same line_number with fuzzy text similarity >= 0.60
-                if not best_match and cand_by_line and cand_by_line.id not in matched_existing_ids:
-                    if text_similarity(cand_by_line.content, pd_text) >= 0.60:
-                        best_match = cand_by_line
-
-                # Pass 5: Try general fuzzy match with best score >= 0.60
+                # Pass 4 (Fallback): Text similarity / exact content match only when none of structural identifiers matched
                 if not best_match:
-                    best_score = 0.0
-                    best_candidate = None
-                    for d_idx, d in enumerate(existing_dialogues):
+                    # Pass 4a: Exact normalized content match anywhere
+                    for d in existing_dialogues:
                         if d.id in matched_existing_ids:
                             continue
-                        score = text_similarity(d.content, pd_text)
-                        if score > best_score and score >= 0.60:
-                            best_score = score
-                            best_candidate = d
-                    if best_candidate:
-                        best_match = best_candidate
+                        if normalize_text(d.content) == norm_pd or (d.original_text and normalize_text(d.original_text) == norm_pd):
+                            best_match = d
+                            break
+
+                    # Pass 4b: General fuzzy text similarity >= 0.60
+                    if not best_match:
+                        best_score = 0.0
+                        best_candidate = None
+                        for d in existing_dialogues:
+                            if d.id in matched_existing_ids:
+                                continue
+                            score = text_similarity(d.content, pd_text)
+                            if score > best_score and score >= 0.60:
+                                best_score = score
+                                best_candidate = d
+                        if best_candidate:
+                            best_match = best_candidate
 
                 if best_match:
                     matched_existing_ids.add(best_match.id)
@@ -298,6 +300,14 @@ def materialize_script(job_asset, process_data: dict) -> list:
                     best_match.line_number = target_line_number
                     best_match.script_order = target_script_order
                     best_match.word_count = _word_count(pd_text)
+                    if pd.get("original_text"):
+                        best_match.original_text = pd.get("original_text")
+                        best_match.content = pd.get("original_text")
+                        best_match.translated_text = pd_text
+                    else:
+                        best_match.content = pd_text
+                        best_match.original_text = None
+                        best_match.translated_text = None
                     if pd_start is not None:
                         best_match.start_time = pd_start
                     if pd_end is not None:
@@ -308,17 +318,21 @@ def materialize_script(job_asset, process_data: dict) -> list:
                     best_match.save()
                 else:
                     # Create a brand-new Dialogue row
-                    Dialogue.objects.create(
-                        character=character,
-                        line_number=target_line_number,
-                        script_order=target_script_order,
-                        content=pd_text,
-                        word_count=_word_count(pd_text),
-                        is_song=is_song,
-                        emotional_tag=pd_emotion,
-                        start_time=pd_start,
-                        end_time=pd_end,
-                    )
+                    pd_orig = pd.get("original_text")
+                    create_data = {
+                        "character": character,
+                        "line_number": target_line_number,
+                        "script_order": target_script_order,
+                        "content": pd_orig if pd_orig else pd_text,
+                        "original_text": pd_orig if pd_orig else None,
+                        "translated_text": pd_text if pd_orig else None,
+                        "word_count": _word_count(pd_text),
+                        "is_song": is_song,
+                        "emotional_tag": pd_emotion,
+                        "start_time": pd_start,
+                        "end_time": pd_end,
+                    }
+                    new_diag = Dialogue.objects.create(**create_data)
             except Exception as item_exc:
                 print(f"[DIAG_MATERIALIZE] CRITICAL ERROR on dialogue index {idx} under character '{name}'!", flush=True)
                 traceback.print_exc()

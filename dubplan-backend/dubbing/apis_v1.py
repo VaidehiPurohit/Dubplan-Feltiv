@@ -25,6 +25,7 @@ router.register(
     basename="LanguageCharacterActorHistory",
 )
 router.register("actor-previous-work", v.ActorPreviousWorkViewSet, basename="ActorPreviousWork")
+router.register("writer-history", v.WriterHistoryViewSet, basename="WriterHistory")
 router.register("job-casting", v.JobCastingViewSet, basename="JobCasting")
 router.register("studio", v.StudioViewSet, basename="Studio")
 router.register("studio-room", v.StudioRoomViewSet, basename="StudioRoom")

@@ -72,7 +72,7 @@ const ProjectShell = ({ projectId, activeTab, children }: ProjectShellProps) => 
             </Breadcrumb.Item>
             {!isMovie && (
               <Breadcrumb.Item>
-                Episode {jobEpisodeMap.episode_number} ({jobEpisodeMap.language_name})
+                {jobEpisodeMap.season_number != null ? `S${jobEpisodeMap.season_number} · ` : ''}Episode {jobEpisodeMap.episode_number} ({jobEpisodeMap.language_name})
               </Breadcrumb.Item>
             )}
             {isMovie && (

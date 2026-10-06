@@ -235,8 +235,9 @@ const Script = () => {
   }, [asset]);
 
   const invalidateAsset = () => {
-    console.log("[Script] invalidateAsset invoked. Invalidating script-asset and job-episode-maps queries...");
+    console.log("[Script] invalidateAsset invoked. Invalidating script-asset, job-asset-detail, and job-episode-maps queries...");
     queryClient.invalidateQueries(['script-asset', assetId]);
+    queryClient.invalidateQueries(['job-asset-detail', assetId]);
     queryClient.invalidateQueries(['job-episode-maps']);
   };
 
@@ -287,6 +288,7 @@ const Script = () => {
       // Step 2: Trigger parsing
       const payload = {
         ai_provider: provider,
+        script_type: scriptType,
         ...(activeTab === 'paste' ? { pasted_text: pastedText } : {}),
       };
       console.log("[Script] Sending Axios POST request to parse endpoint with payload:", payload);
@@ -937,6 +939,7 @@ const Script = () => {
                               type="script"
                               accept={[...SCRIPT_EXTENSIONS, ...MEDIA_EXTENSIONS].join(',')}
                               assetId={assetId as string}
+                              asset={asset}
                               onSuccess={invalidateAsset}
                               disabled={uploadMutation.isLoading}
                             />

@@ -17,6 +17,8 @@ class ParseRequest(BaseModel):
     path: str
     projectId: Optional[int] = None
     provider: Optional[str] = None
+    target_language: Optional[str] = None
+    script_type: Optional[str] = None
 
 @router.post("/parse", response_model=UnifiedScript)
 async def parse_script(request: ParseRequest):
@@ -54,7 +56,12 @@ async def parse_script(request: ParseRequest):
         
         # Run our schema-driven universal parser pipeline (with automatic unstructured fallback)
         from pipeline import UniversalParserPipeline
-        unified_script, removed_duplicates, removed_invalid = await UniversalParserPipeline.parse(file_path, provider=request.provider)
+        unified_script, removed_duplicates, removed_invalid = await UniversalParserPipeline.parse(
+            file_path, 
+            provider=request.provider,
+            target_language=request.target_language,
+            script_type=request.script_type
+        )
         
         # Step 6: Validator
         val_report = ValidationReport(unified_script).run()

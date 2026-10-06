@@ -111,18 +111,21 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       okText={editingSession ? "Save Session" : "Schedule Session"}
       confirmLoading={confirmLoading}
       width={620}
+      bodyStyle={{ maxHeight: 'calc(80vh - 110px)', overflowY: 'auto', overflowX: 'hidden' }}
       destroyOnClose
     >
       <Form<BookingFormValues>
         form={form}
         layout="vertical"
         onFinish={onFinish}
+        className="space-y-1"
       >
         <Form.Item 
           name="job_casting_ids" 
           label="Casting Placements" 
           rules={[{ required: true, message: 'Please select at least one casting placement' }]}
           tooltip="Search and select multiple Character ↔ Actor assignments for group recording or crowd dubbing"
+          style={{ marginBottom: 12 }}
         >
           <Select 
             showSearch 
@@ -233,19 +236,19 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
           <Card 
             size="small" 
             type="inner" 
-            title={<span className="text-xs font-bold text-gray-500 uppercase">Live Studio Availability Preview ({liveAvailabilityDetails.roomName})</span>} 
-            className="mb-3 bg-slate-50 border-gray-100"
+            title={<span className="text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase">Live Studio Availability Preview ({liveAvailabilityDetails.roomName})</span>} 
+            className="mb-3 bg-slate-50 border-gray-100 dark:bg-zinc-850 dark:border-zinc-750 dark:text-zinc-200"
           >
             <Row gutter={16} className="text-xs leading-normal">
               <Col span={8}>
-                <span className="text-gray-400 block font-medium mb-0.5">Operating Hours:</span>
-                <span className="font-semibold text-gray-800">{liveAvailabilityDetails.workingHours}</span>
+                <span className="text-gray-400 dark:text-zinc-500 block font-medium mb-0.5">Operating Hours:</span>
+                <span className="font-semibold text-gray-800 dark:text-zinc-200">{liveAvailabilityDetails.workingHours}</span>
               </Col>
               <Col span={8}>
-                <span className="text-gray-400 block font-medium mb-0.5">Booked Slots:</span>
+                <span className="text-gray-400 dark:text-zinc-500 block font-medium mb-0.5">Booked Slots:</span>
                 <div className="space-y-0.5">
                   {liveAvailabilityDetails.bookedRanges.length === 0 ? (
-                    <span className="text-gray-400 italic">No bookings today</span>
+                    <span className="text-gray-400 dark:text-zinc-500 italic">No bookings today</span>
                   ) : (
                     liveAvailabilityDetails.bookedRanges.map((range, idx) => (
                       <Tag color="volcano" key={idx} className="text-[10px] leading-none px-1 py-0.5 !m-0 block w-fit">
@@ -256,7 +259,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                 </div>
               </Col>
               <Col span={8}>
-                <span className="text-gray-400 block font-medium mb-0.5">Availability Status:</span>
+                <span className="text-gray-400 dark:text-zinc-500 block font-medium mb-0.5">Availability Status:</span>
                 <Tag color={liveAvailabilityDetails.hasBookings ? 'orange' : 'green'} className="text-[10px] leading-none px-2 py-0.5 !m-0">
                   {liveAvailabilityDetails.hasBookings ? 'Partially Booked' : 'Fully Available'}
                 </Tag>
@@ -266,8 +269,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
         )}
 
         {roomId && (
-          <Card size="small" type="inner" title={<span className="text-xs font-bold text-gray-500 uppercase">Estimated pricing preview</span>} className="mb-2.5">
-            <Descriptions column={2} size="small" bordered className="text-xs">
+          <Card size="small" type="inner" title={<span className="text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase">Estimated pricing preview</span>} className="mb-2.5 dark:bg-zinc-850 dark:border-zinc-750 dark:text-zinc-200">
+            <Descriptions column={2} size="small" bordered className="text-xs dark:border-zinc-700">
               <Descriptions.Item label="Session Duration" span={2}>
                 {costPreview.durationHours.toFixed(2)} hrs
               </Descriptions.Item>
@@ -282,7 +285,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                   : 'Room has no hourly cost configured'}
               </Descriptions.Item>
               <Descriptions.Item label="Total Estimate" span={2}>
-                <Text strong className="text-green-700">{formatCost(costPreview.total, selectedStudio?.currency)}</Text>
+                <Text strong className="text-green-700 dark:text-green-400">{formatCost(costPreview.total, selectedStudio?.currency)}</Text>
               </Descriptions.Item>
             </Descriptions>
           </Card>

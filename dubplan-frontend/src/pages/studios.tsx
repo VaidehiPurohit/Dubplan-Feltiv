@@ -395,7 +395,7 @@ export default function StudiosPage() {
         startTime: b.start_time.substring(0, 5),
         endTime: b.end_time.substring(0, 5),
         bookingDate: b.booking_date,
-        notes: jem ? `${jem.series_name} Ep.${jem.episode_number} (${jem.language_name})` : b.notes,
+        notes: jem ? `${jem.series_name} — ${jem.season_number != null ? `S${jem.season_number} · ` : ''}Ep.${jem.episode_number} (${jem.language_name})` : b.notes,
         timeZone: studio?.time_zone,
       };
     });
@@ -655,8 +655,8 @@ export default function StudiosPage() {
                   return (
                     <div 
                       key={s.id} 
-                      className={`p-3 border-b border-b-gray-100 cursor-pointer hover:bg-gray-50 flex items-start justify-between gap-2.5 transition-all ${
-                        isSelected ? 'bg-amber-50/60 border-l-4 border-l-amber-500' : ''
+                      className={`p-3 border-b border-b-gray-100 dark:border-zinc-800 cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800 flex items-start justify-between gap-2.5 transition-all ${
+                        isSelected ? 'bg-amber-50/60 border-l-4 border-l-amber-500 dark:bg-zinc-800 dark:border-zinc-700' : ''
                       }`}
                       onClick={() => {
                         setSelectedStudioId(s.id);
@@ -786,33 +786,33 @@ export default function StudiosPage() {
                           <Tabs.TabPane tab={room.room_name} key={room.id}>
                             <div className="space-y-4 pt-1">
                               {/* 3 & 7. ROOM OPERATIONS ANALYTICS BAR (ALWAYS VISIBLE) */}
-                              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50/50 p-3.5 rounded-lg border border-gray-100">
-                                <div className="bg-white p-2.5 rounded border border-gray-100/70">
-                                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Current Status</span>
+                              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50/50 p-3.5 rounded-lg border border-gray-100 dark:bg-zinc-900 dark:border-zinc-800">
+                                <div className="bg-white p-2.5 rounded border border-gray-100/70 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
+                                  <span className="text-[10px] text-gray-400 dark:text-zinc-400 font-bold uppercase block">Current Status</span>
                                   <div className="flex items-center gap-1.5 mt-1">
                                     <Badge status={metrics.statusColor} />
-                                    <span className="text-xs font-bold text-gray-800">{metrics.currentStatus}</span>
+                                    <span className="text-xs font-bold text-gray-800 dark:text-zinc-100">{metrics.currentStatus}</span>
                                   </div>
                                 </div>
-                                <div className="bg-white p-2.5 rounded border border-gray-100/70">
-                                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Next Booking</span>
-                                  <div className="truncate text-xs font-bold text-gray-800 mt-1" title={metrics.nextBooking ? `${metrics.nextBooking.booking_date} @ ${metrics.nextBooking.start_time}` : 'No upcoming bookings'}>
+                                <div className="bg-white p-2.5 rounded border border-gray-100/70 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
+                                  <span className="text-[10px] text-gray-400 dark:text-zinc-400 font-bold uppercase block">Next Booking</span>
+                                  <div className="truncate text-xs font-bold text-gray-800 dark:text-zinc-100 mt-1" title={metrics.nextBooking ? `${metrics.nextBooking.booking_date} @ ${metrics.nextBooking.start_time}` : 'No upcoming bookings'}>
                                     {metrics.nextBooking ? (
                                       <span>
                                         {dayjs(metrics.nextBooking.booking_date).format('MMM D')} @ {metrics.nextBooking.start_time.substring(0,5)}
                                       </span>
                                     ) : (
-                                      <span className="text-gray-400 font-normal">None Scheduled</span>
+                                      <span className="text-gray-400 dark:text-zinc-500 font-normal">None Scheduled</span>
                                     )}
                                   </div>
                                 </div>
-                                <div className="bg-white p-2.5 rounded border border-gray-100/70">
-                                  <span className="text-[10px] text-gray-400 font-bold uppercase block">{"Today's Sessions"}</span>
-                                  <span className="text-sm font-bold text-blue-600 block mt-0.5">{metrics.todaySessionsCount} Sessions</span>
+                                <div className="bg-white p-2.5 rounded border border-gray-100/70 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
+                                  <span className="text-[10px] text-gray-400 dark:text-zinc-400 font-bold uppercase block">{"Today's Sessions"}</span>
+                                  <span className="text-sm font-bold text-blue-600 dark:text-blue-400 block mt-0.5">{metrics.todaySessionsCount} Sessions</span>
                                 </div>
-                                <div className="bg-white p-2.5 rounded border border-gray-100/70">
-                                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Hours Booked Today</span>
-                                  <span className="text-sm font-bold text-purple-600 block mt-0.5">{metrics.hoursBookedToday.toFixed(1)} hrs</span>
+                                <div className="bg-white p-2.5 rounded border border-gray-100/70 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
+                                  <span className="text-[10px] text-gray-400 dark:text-zinc-400 font-bold uppercase block">Hours Booked Today</span>
+                                  <span className="text-sm font-bold text-purple-600 dark:text-purple-400 block mt-0.5">{metrics.hoursBookedToday.toFixed(1)} hrs</span>
                                 </div>
                               </div>
 
@@ -951,18 +951,18 @@ export default function StudiosPage() {
 
                                               {/* Row 2: Rich Operational Project Info */}
                                               {jem ? (
-                                                <div className="bg-slate-50/50 p-2 rounded border border-gray-50/60 text-xs space-y-1">
+                                                <div className="bg-white dark:bg-zinc-800 p-2 rounded border border-gray-100 dark:border-zinc-700 text-xs space-y-1 text-gray-800 dark:text-zinc-200">
                                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className="font-bold text-gray-900 text-xs">{jem.series_name}</span>
+                                                    <span className="font-bold text-gray-900 dark:text-zinc-100 text-xs">{jem.series_name}</span>
                                                     <Tag color="blue" className="text-[10px] leading-none !m-0">{jem.language_name}</Tag>
                                                   </div>
-                                                  <div className="text-gray-500 text-[11px]">
-                                                    Episode {jem.episode_number}: {jem.episode_title || 'Untitled Episode'}
+                                                  <div className="text-gray-500 dark:text-zinc-400 text-[11px]">
+                                                    {jem.season_number != null ? `S${jem.season_number} · ` : ''}Episode {jem.episode_number}: {jem.episode_title || 'Untitled Episode'}
                                                   </div>
                                                 </div>
                                               ) : (
                                                 booking.notes && (
-                                                  <div className="text-xs text-gray-600 bg-slate-50/50 p-2 rounded border border-gray-50 border-dashed">
+                                                  <div className="text-xs text-gray-600 dark:text-zinc-300 bg-white dark:bg-zinc-800 p-2 rounded border border-gray-200 dark:border-zinc-700 border-dashed">
                                                     {booking.notes}
                                                   </div>
                                                 )
@@ -1014,14 +1014,16 @@ export default function StudiosPage() {
         okText={editingStudio ? "Save" : "Create"}
       >
         <Form form={studioForm} layout="vertical" onFinish={(v) => saveStudio.mutate(v)}>
-          <Form.Item name="name" label="Studio Name" rules={[{ required: true, message: 'Studio name is required' }]}><Input /></Form.Item>
-          <Form.Item name="location" label="Location"><Input /></Form.Item>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="operating_start" label="Opening Time"><EditableTimePicker className="w-full" /></Form.Item></Col>
-            <Col span={12}><Form.Item name="operating_end" label="Closing Time"><EditableTimePicker className="w-full" /></Form.Item></Col>
+            <Col xs={24} sm={12}><Form.Item name="name" label="Studio Name" rules={[{ required: true, message: 'Studio name is required' }]}><Input /></Form.Item></Col>
+            <Col xs={24} sm={12}><Form.Item name="location" label="Location"><Input /></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}><Form.Item name="operating_start" label="Opening Time"><EditableTimePicker className="w-full" /></Form.Item></Col>
+            <Col xs={24} sm={12}><Form.Item name="operating_end" label="Closing Time"><EditableTimePicker className="w-full" /></Form.Item></Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
               <Form.Item name="time_zone" label="Time Zone" rules={[{ required: true, message: 'Timezone is required' }]}>
                 <Select showSearch>
                   {MASTER_TIMEZONES.map(tz => (
@@ -1030,22 +1032,18 @@ export default function StudiosPage() {
                 </Select>
               </Form.Item>
             </Col>
-            <Col span={12}>
-              <Form.Item name="hourly_rate" label="Hourly Rate Base" rules={[{ required: true, message: 'Rate is required' }]}><InputNumber min={0} className="w-full" /></Form.Item>
+            <Col xs={24} sm={12}>
+              <Form.Item name="hourly_rate" label="Hourly Rate" rules={[{ required: true, message: 'Rate is required' }]}><InputNumber min={0} className="w-full" /></Form.Item>
             </Col>
           </Row>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="currency" label="Currency">
-                <Select>
-                  <Option value="USD">USD ($)</Option>
-                  <Option value="INR">INR (₹)</Option>
-                  <Option value="EUR">EUR (€)</Option>
-                  <Option value="GBP">GBP (£)</Option>
-                </Select>
-              </Form.Item>
-            </Col>
-          </Row>
+          <Form.Item name="currency" label="Currency">
+            <Select>
+              <Option value="USD">USD ($)</Option>
+              <Option value="INR">INR (₹)</Option>
+              <Option value="EUR">EUR (€)</Option>
+              <Option value="GBP">GBP (£)</Option>
+            </Select>
+          </Form.Item>
           <Form.Item name="notes" label="Notes"><TextArea rows={3} /></Form.Item>
         </Form>
       </Modal>
@@ -1165,7 +1163,7 @@ export default function StudiosPage() {
             <Select placeholder="Select a project / episode" showSearch optionFilterProp="children" allowClear>
               {jobEpisodeMaps.map(jem => (
                 <Option key={jem.id} value={jem.id}>
-                  {jem.series_name} — Ep. {jem.episode_number} ({jem.language_name})
+                  {jem.series_name} — {jem.season_number != null ? `S${jem.season_number} · ` : ''}Ep. {jem.episode_number} ({jem.language_name})
                 </Option>
               ))}
             </Select>

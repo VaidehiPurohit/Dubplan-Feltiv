@@ -169,13 +169,13 @@ class SeriesDubLanguageViewSet(SecuredModelViewSet):
 
 
 class SeasonViewSet(SecuredModelViewSet):
-    queryset = m.Season.objects.all()
+    queryset = m.Season.objects.all().order_by("season_number")
     serializer_class = s.SeasonSerializer
     filterset_fields = ["series"]
 
 
 class EpisodeViewSet(SecuredModelViewSet):
-    queryset = m.Episode.objects.all()
+    queryset = m.Episode.objects.all().order_by("episode_number")
     serializer_class = s.EpisodeSerializer
     filterset_fields = ["series", "season"]
 
@@ -378,6 +378,12 @@ class ActorPreviousWorkViewSet(SecuredModelViewSet):
     queryset = m.ActorPreviousWork.objects.all()
     serializer_class = s.ActorPreviousWorkSerializer
     filterset_fields = ["actor"]
+
+
+class WriterHistoryViewSet(SecuredModelViewSet):
+    queryset = m.WriterHistory.objects.all()
+    serializer_class = s.WriterHistorySerializer
+    filterset_fields = ["writer"]
 
 
 class JobCastingViewSet(SecuredModelViewSet):

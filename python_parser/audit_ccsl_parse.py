@@ -10,19 +10,15 @@ from pipeline import UniversalParserPipeline
 
 print("================ STANDALONE CCSL CLIMBER TIMING AUDIT ================")
 
-path = "../FALL II CCSL 24 FPS CONTINUOUS CAPSTONE BK changes updated.docx"
+path = r"C:\Users\Dhaval\Downloads\The_Shield_Episode_101_.docx"
 
 async def main():
     try:
-        result, del_dupes, del_inv = await UniversalParserPipeline.parse(path)
-        print(f"\nIngestion Succeeded!")
+        result, del_dupes, del_inv = await UniversalParserPipeline.parse(path, target_language="Hindi")
+        print(f"\nIngestion Succeeded! Extracted dialogues: {len(result.dialogues)}")
         
-        dialogues = sorted(result.dialogues, key=lambda d: float(d.start_time) if d.start_time is not None else 0.0)
-        
-        climber_dialogues = [d for d in dialogues if "CLIMBER" in d.character_name]
-        print(f"\nTotal Climber Dialogues: {len(climber_dialogues)}")
-        for idx, d in enumerate(climber_dialogues[:10]):
-            print(f"  Row {idx:02d} | Start: {d.start_time}s | End: {d.end_time}s | {d.character_name}: {d.text}...")
+        for idx, d in enumerate(result.dialogues[:5]):
+            print(f"  Row {idx:02d} | Start: {d.start_time}s | End: {d.end_time}s | {d.character_name}: {d.text}")
             
     except Exception as e:
         print("\nIngestion Failed!")
