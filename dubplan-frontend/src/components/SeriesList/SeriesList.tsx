@@ -462,9 +462,9 @@ const SeriesList = () => {
   return (
     <div className="flex flex-col lg:flex-row gap-6 min-h-[calc(100vh-120px)]">
       {/* LEFT PANE: SEARCHABLE SERIES LIST */}
-      <div className="w-full lg:w-[360px] shrink-0 bg-white p-4 rounded-xl border border-gray-100 flex flex-col h-full shadow-sm">
+      <div className="w-full lg:w-[360px] shrink-0 bg-white dark:bg-zinc-900 p-4 rounded-xl border border-gray-100 dark:border-zinc-800 flex flex-col h-full shadow-sm">
         <div className="flex items-center justify-between mb-4">
-          <Title level={4} style={{ margin: 0 }}>
+          <Title level={4} style={{ margin: 0 }} className="dark:text-zinc-100">
             Titles
           </Title>
           {canManageProjects && (
@@ -542,16 +542,16 @@ const SeriesList = () => {
                   onClick={() => setSelectedSeriesId(item.id)}
                   className={`group relative p-3 rounded-lg border cursor-pointer transition-all duration-200 flex items-start gap-3 ${
                     isSelected
-                      ? 'bg-amber-50/60 border-amber-200'
-                      : 'bg-white hover:bg-gray-50 border-gray-100 hover:border-gray-200'
+                      ? 'bg-amber-50/60 border-amber-200 dark:bg-zinc-800 dark:border-amber-500/80 dark:text-zinc-100'
+                      : 'bg-white hover:bg-gray-50 border-gray-100 hover:border-gray-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:border-zinc-800 dark:hover:border-zinc-700 dark:text-zinc-200'
                   }`}
                 >
                   <div className="mt-0.5">{getTypeIcon(item.type)}</div>
                   <div className="flex-1 min-w-0 pr-12">
-                    <Text strong className="block truncate text-sm">
+                    <Text strong className="block truncate text-sm text-gray-950 dark:text-zinc-100">
                       {item.name}
                     </Text>
-                    <Text type="secondary" className="block text-xs truncate">
+                    <Text type="secondary" className="block text-xs truncate text-gray-500 dark:text-zinc-400">
                       {item.genre || 'No genre'} · {item.project_count || 0} projects
                     </Text>
                   </div>
@@ -566,7 +566,7 @@ const SeriesList = () => {
                         hasStar ? (
                           <StarFilled style={{ color: '#fadb14' }} />
                         ) : (
-                          <StarOutlined className="text-gray-400 hover:text-yellow-500" />
+                          <StarOutlined className="text-gray-400 dark:text-zinc-400 hover:text-yellow-500 dark:hover:text-yellow-400" />
                         )
                       }
                       onClick={(e) => {
@@ -580,7 +580,7 @@ const SeriesList = () => {
                         danger
                         size="small"
                         style={{ padding: '0 4px' }}
-                        icon={<DeleteOutlined />}
+                        icon={<DeleteOutlined className="text-red-500 dark:text-red-400" />}
                         onClick={(e) => {
                           e.stopPropagation();
                           confirmDeleteSeries(item);
