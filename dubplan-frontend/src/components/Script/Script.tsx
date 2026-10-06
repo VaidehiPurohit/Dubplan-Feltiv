@@ -245,6 +245,11 @@ const Script = () => {
     0
   );
 
+  const persistedWordCount = characters.reduce(
+    (sum, c) => sum + (c.word_count ?? 0),
+    0
+  );
+
   const invalidateAsset = () => {
     console.log("[Script] invalidateAsset invoked. Invalidating script-asset, job-asset-detail, and job-episode-maps queries...");
     queryClient.invalidateQueries(['script-asset', assetId]);
@@ -990,7 +995,7 @@ const Script = () => {
                         <Statistic label="Scenes" value={processData.scenes.length} />
                       )}
                       {processData.statistics?.word_count !== undefined && (
-                        <Statistic label="Words" value={processData.statistics.word_count} />
+                        <Statistic label="Words" value={characters.length > 0 ? persistedWordCount : processData.statistics.word_count} />
                       )}
                       {processData.statistics?.estimated_duration_minutes !== undefined && (
                         <Statistic
