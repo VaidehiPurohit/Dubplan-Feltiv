@@ -251,6 +251,8 @@ const CastingCharacterRow = ({
                 onConfirm={() => onUnassign({ castingId: reuseStatus.casting_id!, characterId: character.id })}
                 okText="Yes"
                 cancelText="No"
+                placement="left"
+                autoAdjustOverflow={false}
               >
                 <Button
                   type="text"
