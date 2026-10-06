@@ -1587,7 +1587,7 @@ def run_transcription_job(job_asset_id: str):
             from dubbing.services.alignment import align_script_with_transcript
             
             result = parse_script(
-                file_path=actual_path,
+                file_path=full_url,
                 job_asset_id=str(asset.id),
                 provider="gemini",
                 video_path=asset.source_media_link,

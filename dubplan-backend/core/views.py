@@ -350,7 +350,7 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
                 file_path_to_parse = full_url
                 logger.info("[Parse View] Cloud script uploaded and resolved to: %s", file_path_to_parse)
             else:
-                # Resolve local file path (supports both FileSystemStorage and AzureStorage via temp download)
+                # Resolve local file path (supports both FileSystemStorage and AzureStorage via URL fallback)
                 if script_asset_id:
                     if os.path.isabs(script_asset_id):
                         file_path_to_parse = script_asset_id
@@ -358,15 +358,15 @@ class JobAssetViewSet(SecuredCoreModelViewSet):
                         try:
                             file_path_to_parse = default_storage.path(script_asset_id)
                         except (NotImplementedError, AttributeError):
-                            # Azure storage blob: download to a temporary local file
-                            import tempfile
-                            target_dir = tempfile.mkdtemp()
-                            file_name = os.path.basename(script_asset_id)
-                            local_tmp_path = os.path.join(target_dir, file_name)
-                            with default_storage.open(script_asset_id, "rb") as src_f, open(local_tmp_path, "wb") as dst_f:
-                                dst_f.write(src_f.read())
-                            file_path_to_parse = local_tmp_path
-                            logger.info("[Parse View] Azure storage blob downloaded locally to temp file: %s", file_path_to_parse)
+                            if asset.source_scripts_link and (asset.source_scripts_link.startswith("http://") or asset.source_scripts_link.startswith("https://")):
+                                file_path_to_parse = asset.source_scripts_link
+                            else:
+                                raw_url = default_storage.url(script_asset_id)
+                                if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                                    file_path_to_parse = raw_url
+                                else:
+                                    file_path_to_parse = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/{raw_url.lstrip('/')}"
+                            logger.info("[Parse View] Azure storage blob resolved to public URL: %s", file_path_to_parse)
                         except Exception:
                             file_path_to_parse = os.path.join(settings.MEDIA_ROOT, script_asset_id.lstrip("/"))
                 elif asset.source_scripts_link and (asset.source_scripts_link.startswith("http://") or asset.source_scripts_link.startswith("https://")):
