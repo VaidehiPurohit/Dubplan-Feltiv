@@ -234,6 +234,17 @@ const Script = () => {
     }
   }, [asset]);
 
+  const { data: characters = [] } = useQuery<Character[]>(
+    ['characters', assetId],
+    () => apiInstance.get('dubbing/character/', { params: { job_asset: assetId } }),
+    { enabled: !!assetId }
+  );
+
+  const persistedDialogueCount = characters.reduce(
+    (sum, c) => sum + (c.dialogue_count ?? 0),
+    0
+  );
+
   const invalidateAsset = () => {
     console.log("[Script] invalidateAsset invoked. Invalidating script-asset, job-asset-detail, and job-episode-maps queries...");
     queryClient.invalidateQueries(['script-asset', assetId]);
@@ -973,7 +984,7 @@ const Script = () => {
                     <Space size="large" wrap className="mb-3">
                       <Statistic label="Characters" value={processData.characters.length} />
                       {processData.dialogues && (
-                        <Statistic label="Dialogues" value={processData.dialogues.length} />
+                        <Statistic label="Dialogues" value={characters.length > 0 ? persistedDialogueCount : processData.dialogues.length} />
                       )}
                       {processData.scenes && (
                         <Statistic label="Scenes" value={processData.scenes.length} />
